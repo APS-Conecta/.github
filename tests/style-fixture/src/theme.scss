@@ -4,4 +4,15 @@
 .title {
 	font-size: var(--font-size-large, 1.5rem);
 	color: var(--color-primary-element);
+	border-color: var(--color-border, black);
+}
+
+.title small {
+	font: inherit;
+	font-family: inherit;
+}
+
+.title strong {
+	font: 600 1rem/1.5 var(--font-face);
+	font-family: var(--font-face) !important;
 }

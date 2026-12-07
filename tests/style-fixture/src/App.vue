@@ -5,7 +5,7 @@
 		<!-- a commented-out <button> is not a button -->
 		<NcButton variant="primary" @click="save">
 			<template #icon>
-				<span class="app__icon" />
+				<span class="app__icon" style="color: var(--color-primary-element, white)" />
 			</template>
 			Guardar
 		</NcButton>
@@ -26,7 +26,10 @@ export default {
 	color: var(--color-main-text, #222222);
 	background: var(--color-main-background, var(--color-background-plain, rgb(255 255 255)));
 	font-size: var(--default-font-size);
+	font-family: var(--font-face);
 	border: 1px solid var(--color-border);
+	outline: 2px solid transparent;
+	fill: currentColor;
 }
 
 .app__icon {

@@ -132,20 +132,36 @@ self_test() {
     fi
   }
 
+  # fails NAME DIR [PATH] — checking PATH (default: .) inside DIR must fail; its report goes to the
+  # caller's out. Returns 1 when the check passed.
+  fails() {
+    out="$(cd "$2" && check_tree "${3:-.}" 2>&1)" || return 0
+    echo "self-test: $1 should fail, passed"; failures=1; return 1
+  }
+
   # must_fail NAME DIR REPORT [PATH] — checking PATH (default: .) inside DIR must fail with a line
   # starting with REPORT
   must_fail() {
     local out
-    if out="$(cd "$2" && check_tree "${4:-.}" 2>&1)"; then
-      echo "self-test: $1 should fail, passed"; failures=1
-    elif ! awk -v r="$3" 'index($0, r) == 1 { found = 1 } END { exit !found }' <<<"$out"; then
+    fails "$1" "$2" "${4:-}" || return 0
+    if ! awk -v r="$3" 'index($0, r) == 1 { found = 1 } END { exit !found }' <<<"$out"; then
       echo "self-test: $1 failed without reporting '$3':"; echo "$out"; failures=1
+    fi
+  }
+
+  # must_report NAME DIR LINE... — checking DIR must fail with exactly these report lines
+  must_report() {
+    local out want
+    want="$(printf '%s\n' "${@:3}")"
+    fails "$1" "$2" || return 0
+    if [ "$out" != "$want" ]; then
+      printf 'self-test: %s reported:\n%s\ninstead of:\n%s\n' "$1" "$out" "$want"; failures=1
     fi
   }
 
   local d
   d="$(fixture good)"
-  must_pass "a var() fallback colour, NcButton, rem and --font-size-* sizes, a colour in a script" "$d"
+  must_pass "a var() fallback colour, NcButton, rem and --font-size-* sizes, a colour in a script, currentColor, transparent, font-family: var() and CSS-wide keywords" "$d"
 
   d="$(fixture hex-in-style)"
   printf '<template>\n\t<div />\n</template>\n\n<style scoped>\n.a {\n\tcolor: #fff;\n}\n</style>\n' > "$d/src/Hex.vue"
@@ -166,7 +182,7 @@ self_test() {
   must_fail "font:12px" "$d" "src/type.css:3: "
 
   d="$(fixture font-line-height)"
-  printf '.a { font: 1rem/20px sans-serif; }\n:root { --font: 12px; }\n' > "$d/src/type.css"
+  printf '.a { font: 1rem/20px var(--font-face); }\n:root { --font: 12px; }\n' > "$d/src/type.css"
   must_pass "a px line-height in the font shorthand, a --font property" "$d"
 
   d="$(fixture line-comment-first)"
@@ -180,6 +196,100 @@ self_test() {
   d="$(fixture plain-button)"
   printf '<template>\n\t<div>\n\t\t<button @click="go">Ir</button>\n\t</div>\n</template>\n' > "$d/src/Plain.vue"
   must_fail "a plain <button>" "$d" "src/Plain.vue:3: "
+
+  # The advice that ends each report.
+  local var=", use a Nextcloud variable" face=", use inherit or var(--font-face)"
+
+  d="$(fixture names)"
+  printf '.a {\n\tcolor: white;\n\tfont-family: \047Nunito Sans\047, sans-serif;\n}\n' > "$d/src/Names.css"
+  printf '<template>\n\t<p style="color: Navy; font-family: Fraunces">Hola</p>\n</template>\n\n<style scoped>\n.a {\n\tbackground: black;\n\tfont-family: Fraunces, serif;\n}\n</style>\n' > "$d/src/Names.vue"
+  must_report "a colour name and a font family in a stylesheet, a <style> and a style attribute" "$d" \
+    "src/Names.css:2: colour name white$var" \
+    "src/Names.css:3: font family ('nunito sans', sans-serif)$face" \
+    "src/Names.vue:2: colour name navy$var" \
+    "src/Names.vue:2: font family (fraunces)$face" \
+    "src/Names.vue:7: colour name black$var" \
+    "src/Names.vue:8: font family (fraunces, serif)$face"
+
+  # The stylesheet and template cases of aps-common's ESLint theme rule (eslint/theme.test.mjs at 57e86f4).
+  d="$(fixture paint)"
+  printf '<template>\n\t<svg><rect fill="rgba(0, 0, 0, .5)" /></svg>\n</template>\n\n<style scoped>\nsvg {\n\tfont-family: Fraunces, serif;\n\tcolor: hsl(10 20%% 30%%);\n}\n</style>\n' > "$d/src/Paint.vue"
+  must_report "rgba() in a paint attribute, hsl() and a font family in a <style>" "$d" \
+    "src/Paint.vue:2: literal colour rgba()$var" \
+    "src/Paint.vue:7: font family (fraunces, serif)$face" \
+    "src/Paint.vue:8: literal colour hsl()$var"
+
+  d="$(fixture selector)"
+  printf '<template>\n\t<p class="red" style="color: Navy">La red de salud</p>\n</template>\n\n<style scoped>\n.red:hover {\n\twhite-space: nowrap;\n\tborder: 1px solid white;\n\tfont: 600 1rem Fraunces;\n\tcolor: var(--color-main-text);\n}\n</style>\n' > "$d/src/Red.vue"
+  must_report "a colour name and a font shorthand, never a selector, a class or a word in the text" "$d" \
+    "src/Red.vue:2: colour name navy$var" \
+    "src/Red.vue:8: colour name white$var" \
+    "src/Red.vue:9: font family (600 1rem fraunces)$face"
+
+  d="$(fixture bound)"
+  printf '<template>\n\t<p :style="{ color: \047red\047, background: \047white\047 }">Hola</p>\n\t<p v-bind:style="{ \047border-color\047: \047navy\047 }">Chao</p>\n\t<p :style="{ background: colour }">Dato</p>\n\t<p style=\047background: white; color: navy\047>Fin</p>\n</template>\n' > "$d/src/Bound.vue"
+  must_report "a style binding in either spelling, never its data, and a single-quoted style attribute" "$d" \
+    "src/Bound.vue:2: colour name red$var" \
+    "src/Bound.vue:2: colour name white$var" \
+    "src/Bound.vue:3: colour name navy$var" \
+    "src/Bound.vue:5: colour name white$var" \
+    "src/Bound.vue:5: colour name navy$var"
+
+  d="$(fixture icon)"
+  printf '<template>\n\t<svg><rect fill="red" stroke="white" /><path fill="none" stroke="currentColor" />\n\t\t<stop stop-color="Gold" /><feFlood flood-color="black" /><text :fill="\047navy\047">1</text></svg>\n\t<svg><feDiffuseLighting lighting-color="Snow" /><text color="maroon">2</text></svg>\n</template>\n' > "$d/src/Icon.vue"
+  must_report "a colour name in a paint attribute, never currentColor or none" "$d" \
+    "src/Icon.vue:2: colour name red$var" \
+    "src/Icon.vue:2: colour name white$var" \
+    "src/Icon.vue:3: colour name gold$var" \
+    "src/Icon.vue:3: colour name black$var" \
+    "src/Icon.vue:3: colour name navy$var" \
+    "src/Icon.vue:4: colour name snow$var" \
+    "src/Icon.vue:4: colour name maroon$var"
+
+  d="$(fixture geometry)"
+  printf '<template>\n\t<svg class="a" viewBox="0 0 24 24"><path d="M19 3H5C3.9 3 3 3.9 3 5V19L12,2A10,10 0 0,0 2,12Z" fill="currentColor" stroke-dasharray="4 2" /></svg>\n</template>\n\n<style scoped>\n.a path {\n\tfill: none;\n\tstroke: var(--color-primary-element);\n\tborder: 1px solid transparent;\n}\n</style>\n' > "$d/src/Geometry.vue"
+  must_pass "SVG geometry, none, transparent and a theme variable" "$d"
+
+  d="$(fixture comments)"
+  printf '<template>\n\t<!-- was #fff (#85), <p style="color: red"> -->\n\t<p class="a">Hola</p>\n</template>\n\n<style scoped>\n/* was background: white; (#123) */\n.a {\n\tfont: inherit; /* not hsl(0 0%% 0%%) */\n}\n</style>\n' > "$d/src/Notes.vue"
+  must_pass "no comment is read, in a <template> or a <style>" "$d"
+
+  d="$(fixture fallback)"
+  printf '<template>\n\t<p class="a" style="color: var(--color-main-text, #222)">Hola</p>\n\t<p style="color: var(--color-main-text, #fff">Chao :)</p>\n</template>\n\n<style scoped>\n.a {\n\tbackground: var(--color-main-background, white);\n\tborder: 1px solid var(--color-border, rgb(218 220 224));\n\toutline: var(--focus-width, 2px) solid #0b6bcb;\n\tcolor: var(--color-primary-element-text, var(--color-primary-element, rgb(0 0 0)));\n\tbox-shadow: 0 0 0 1px var(--color-border, #dadce0;\n}\n.b { color: var(--color-main-text, navy }\n</style>\n' > "$d/src/Fallback.vue"
+  must_report "a var() fallback passes; a colour beside one, or in a call that never closes, fails" "$d" \
+    "src/Fallback.vue:3: literal colour #fff$var" \
+    "src/Fallback.vue:10: literal colour #0b6bcb$var" \
+    "src/Fallback.vue:12: literal colour #dadce0$var" \
+    "src/Fallback.vue:14: colour name navy$var"
+
+  d="$(fixture hex-digits)"
+  printf '<style>\n.a { color: #12; }\n.b { color: #123; }\n.c { color: #12345678; }\n.d { color: #123456789; }\n</style>\n' > "$d/src/Hexes.vue"
+  must_report "a hex of 3 to 8 digits is a colour" "$d" \
+    "src/Hexes.vue:3: literal colour #123$var" \
+    "src/Hexes.vue:4: literal colour #12345678$var"
+
+  d="$(fixture empty-vue)"
+  : > "$d/src/Empty.vue"
+  must_pass "an empty .vue file" "$d"
+
+  d="$(fixture one-line-blocks)"
+  printf '<template><p class="a" style="color:red">Hola</p></template>\n<script>export const INK = \047#13202b\047</script>\n<style>.a{background:#fff;border:1px solid navy}</style>\n' > "$d/src/OneLine.vue"
+  must_report "one-line blocks" "$d" \
+    "src/OneLine.vue:1: colour name red$var" \
+    "src/OneLine.vue:3: literal colour #fff$var" \
+    "src/OneLine.vue:3: colour name navy$var"
+
+  d="$(fixture shorthand)"
+  printf '.a {\n\tborder: 1px solid #ccc;\n\tbackground: url(a.png) no-repeat navy;\n\tbox-shadow: 0 0 0 1px rgba(0, 0, 0, .1);\n}\n' > "$d/src/shorthand.scss"
+  must_report "a colour in a shorthand property" "$d" \
+    "src/shorthand.scss:2: literal colour #ccc$var" \
+    "src/shorthand.scss:3: colour name navy$var" \
+    "src/shorthand.scss:4: literal colour rgba()$var"
+
+  d="$(fixture opener-in-comment)"
+  printf '<template>\n\t<!-- <script> -->\n\t<p style="color: #fff">Hola</p>\n</template>\n\n<script>\n// <style>.a { color: #000 }</style>\nexport default {}\n</script>\n' > "$d/src/Opener.vue"
+  must_report "a block opener in a comment" "$d" \
+    "src/Opener.vue:3: literal colour #fff$var"
 
   d="$work/empty"; mkdir -p "$d/src"; printf 'export const A = 1\n' > "$d/src/main.js"
   must_fail "an empty tree" "$d" "style-check: no .css, .scss or .vue file under ."
