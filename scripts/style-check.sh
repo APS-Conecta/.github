@@ -17,9 +17,10 @@
 #
 # transparent, currentColor and none are not colour names, and a selector, a class or a template's
 # text is never read for one.
-# It skips vendored, built, test and translation folders, and it never reads scripts or data:
-# that is where a colour that is data lives, such as a unidad's or a map category's. Comments are
-# not read. It fails when it finds no .css, .scss or .vue file, so a wrong path can't pass on nothing.
+# It skips vendored folders (node_modules, vendor and Vendor, such as a Nextcloud app's lib/Vendor), built,
+# test and translation folders, and it never reads scripts or data: that is where a colour that is data
+# lives, such as a unidad's or a map category's. Comments are not read. It fails when it finds no .css,
+# .scss or .vue file, so a wrong path can't pass on nothing.
 #
 #   style-check.sh [DIR]        check DIR's tree (default: .); paths are reported as given
 #   style-check.sh --self-test  fixture trees that must pass and must fail
@@ -50,7 +51,7 @@ die() { echo "style-check: $*" >&2; exit 1; }
 check_tree() {
   local dir="$1" files=()
   [ -d "$dir" ] || { echo "style-check: $dir is not a directory" >&2; return 1; }
-  mapfile -d '' files < <(find "$dir" -mindepth 1 -type d \( -name node_modules -o -name vendor \
+  mapfile -d '' files < <(find "$dir" -mindepth 1 -type d \( -name node_modules -o -name vendor -o -name Vendor \
       -o -name dist -o -name build -o -name js \
       -o -name tests -o -name test -o -name __tests__ -o -name e2e \
       -o -name l10n -o -name translationfiles \) -prune \
