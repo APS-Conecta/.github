@@ -17,8 +17,9 @@
 #         path: src # optional: the part of the tree to check while the app migrates; default the whole repo
 #
 # It runs scripts/style-check.sh on the caller's checkout and fails with file:line for each literal
-# colour outside a var() fallback, font size in px and plain <button>. The script's header says what
-# it reads and skips. The pin must name a commit on this repo's default branch.
+# colour or CSS colour name outside a var() fallback, font family that is not only var() calls or a
+# CSS-wide keyword, font size in px and plain <button>. The script's header says what it reads and
+# skips. The pin must name a commit on this repo's default branch.
 name: Style check
 
 on:

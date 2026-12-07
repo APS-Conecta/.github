@@ -4,12 +4,19 @@
 #
 # The shared style check (APS-Conecta/gestion-aio#158): an own app's styles keep to Nextcloud's
 # variables and components, so the theme reaches every screen. It reads every stylesheet the app
-# ships (.css, .scss and Vue <style> blocks) and every Vue <template>, and reports file:line for
+# ships (.css, .scss and Vue <style> blocks) and every Vue <template>, whose style and SVG paint
+# attributes (style, fill, stroke, stop-color, flood-color, lighting-color, color; bound or not) it
+# reads as style, and reports file:line for
 #
 #   a literal colour (a hex or a colour function) outside a var() fallback;
+#   a CSS colour name (white, black, red and the rest of CSS's named colours) outside a var() fallback;
+#   a font family: a font-family value, or the font shorthand's family, that is not only var() calls
+#   or a CSS-wide keyword (inherit, initial, unset, revert, revert-layer);
 #   a font size in px (font-size, or the size in the font shorthand);
 #   a plain <button> in a template (use NcButton).
 #
+# transparent, currentColor and none are not colour names, and a selector, a class or a template's
+# text is never read for one.
 # It skips vendored, built, test and translation folders, and it never reads scripts or data:
 # that is where a colour that is data lives, such as a unidad's or a map category's. Comments are
 # not read. It fails when it finds no .css, .scss or .vue file, so a wrong path can't pass on nothing.
@@ -20,6 +27,22 @@ set -euo pipefail
 
 SELF_DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$SELF_DIR/.."
+
+# CSS's 148 named colours (CSS Color Module Level 4); transparent and currentColor are not among them.
+COLOUR_NAMES="aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue blueviolet
+brown burlywood cadetblue chartreuse chocolate coral cornflowerblue cornsilk crimson cyan darkblue darkcyan
+darkgoldenrod darkgray darkgreen darkgrey darkkhaki darkmagenta darkolivegreen darkorange darkorchid darkred
+darksalmon darkseagreen darkslateblue darkslategray darkslategrey darkturquoise darkviolet deeppink deepskyblue
+dimgray dimgrey dodgerblue firebrick floralwhite forestgreen fuchsia gainsboro ghostwhite gold goldenrod gray
+green greenyellow grey honeydew hotpink indianred indigo ivory khaki lavender lavenderblush lawngreen
+lemonchiffon lightblue lightcoral lightcyan lightgoldenrodyellow lightgray lightgreen lightgrey lightpink
+lightsalmon lightseagreen lightskyblue lightslategray lightslategrey lightsteelblue lightyellow lime limegreen
+linen magenta maroon mediumaquamarine mediumblue mediumorchid mediumpurple mediumseagreen mediumslateblue
+mediumspringgreen mediumturquoise mediumvioletred midnightblue mintcream mistyrose moccasin navajowhite navy
+oldlace olive olivedrab orange orangered orchid palegoldenrod palegreen paleturquoise palevioletred papayawhip
+peachpuff peru pink plum powderblue purple rebeccapurple red rosybrown royalblue saddlebrown salmon sandybrown
+seagreen seashell sienna silver skyblue slateblue slategray slategrey snow springgreen steelblue tan teal
+thistle tomato turquoise violet wheat white whitesmoke yellow yellowgreen"
 
 die() { echo "style-check: $*" >&2; exit 1; }
 
@@ -39,8 +62,18 @@ check_tree() {
 
   # A .css or .scss file is all style. A .vue file is read in its top-level <template> and <style>
   # blocks, whose tags sit at the start of a line (a one-line block closes on its own line); its
-  # <script> is not read.
-  awk '
+  # <script> is not read. A template's attribute is read when its value closes on the same line.
+  awk -v names="$COLOUR_NAMES" -v q="'" '
+    BEGIN {
+      split(names, list)
+      for (n in list) NAMED[list[n]]
+      # What separates the names in a line: a property, the words of a value, an attribute
+      NON_NAME = "[^a-z0-9_-]+"
+      # A declaration: a property, quoted in a style binding, then its value up to ;, { or } or the end
+      DECLARATION = "[a-z0-9_-]+[\"" q "]?[[:space:]]*:[^;{}]*"
+      # A style or SVG paint attribute, bound or not, in either quote
+      ATTRIBUTE = "(^|[[:space:]])(v-bind:|:)?(style|fill|stroke|stop-color|flood-color|lighting-color|color)=(\"[^\"]*\"|" q "[^" q "]*" q ")"
+    }
     # uncomment(s, opener, closer, line) — s without its comments: opener to closer, which
     # in_comment carries across lines, and, given the line regex, a comment to the end of the line.
     # Whichever opens first wins.
@@ -59,33 +92,47 @@ check_tree() {
       }
       return out
     }
-    # unvar(s) — s without its var() calls, so a fallback colour or size is never read
+    # unvar(s) — s without its var() calls, so a fallback colour or size is never read. A call that
+    # does not close before a declaration ends (at ;, { or }) or s ends is kept, so its fallback is read.
     function unvar(s,   out, i, j, depth, c) {
       out = ""
       while ((i = index(s, "var("))) {
-        out = out substr(s, 1, i - 1) " "
         depth = 1
         for (j = i + 4; j <= length(s) && depth > 0; j++) {
           c = substr(s, j, 1)
           if (c == "(") depth++
           else if (c == ")") depth--
+          else if (c == ";" || c == "{" || c == "}") break
         }
-        s = substr(s, j)
+        if (depth) { out = out substr(s, 1, i + 3); s = substr(s, i + 4) }
+        else { out = out substr(s, 1, i - 1) " "; s = substr(s, j) }
       }
       return out s
     }
     function report(what) { printf "%s:%d: %s\n", file, FNR, what; bad = 1 }
-    function check_style(s,   rest, n) {
-      s = uncomment(s, "/*", "*/", "(^|[[:space:]])//")
+    function colour(what) { report(what ", use a Nextcloud variable") }
+    # font_family(property, value) — the font family a font or font-family value writes, or "" when the
+    # value, its var() calls gone, is empty or a CSS-wide keyword. The font shorthand names its family
+    # last, so a shorthand that ends in a size, its family a var() call, writes none.
+    function font_family(property, value) {
+      gsub(/![[:space:]]*important/, "", value)
+      gsub(/^[[:space:],]+|[[:space:],]+$/, "", value)
+      gsub(/[[:space:]]+/, " ", value)
+      if (value ~ /^(inherit|initial|unset|revert|revert-layer)?$/) return ""
+      if (property == "font" && value ~ /(^|[ ,])[0-9.][^ ,]*$/) return ""
+      return value
+    }
+    # check_css(s) — one line of style, its comments gone
+    function check_css(s,   rest, n, d, value, words, k, family) {
       s = tolower(unvar(s))
       for (rest = s; match(rest, /#[0-9a-f]+/); rest = substr(rest, RSTART + RLENGTH)) {
         n = RLENGTH - 1
         if ((n == 3 || n == 4 || n == 6 || n == 8) && substr(rest, RSTART + RLENGTH, 1) !~ /[a-z0-9_-]/)
-          report("literal colour " substr(rest, RSTART, RLENGTH) ", use a Nextcloud variable")
+          colour("literal colour " substr(rest, RSTART, RLENGTH))
       }
       for (rest = s; match(rest, /(^|[^a-z0-9_-])(rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(/); rest = substr(rest, RSTART + RLENGTH)) {
         n = substr(rest, RSTART, RLENGTH); sub(/^[^a-z]/, "", n)
-        report("literal colour " n "), use a Nextcloud variable")
+        colour("literal colour " n ")")
       }
       for (rest = s; match(rest, /font-size[[:space:]]*:[[:space:]]*[0-9.]+px/); rest = substr(rest, RSTART + RLENGTH)) {
         n = substr(rest, RSTART, RLENGTH); sub(/^font-size[[:space:]]*:[[:space:]]*/, "", n)
@@ -95,10 +142,30 @@ check_tree() {
         n = substr(rest, RSTART, RLENGTH); sub(/^.*[[:space:]:]/, "", n)
         report("font size " n ", use rem or a --font-size-* variable")
       }
+      # A colour name or a font family is read in the value of a declaration; one that runs into { is
+      # a selector, such as .red:hover {
+      for (rest = s; match(rest, DECLARATION);) {
+        d = substr(rest, RSTART, RLENGTH); rest = substr(rest, RSTART + RLENGTH)
+        if (substr(rest, 1, 1) == "{") continue
+        n = split(d, words, NON_NAME); value = substr(d, index(d, ":") + 1)
+        if ((words[1] == "font" || words[1] == "font-family") && (family = font_family(words[1], value)) != "")
+          report("font family (" family "), use inherit or var(--font-face)")
+        for (k = 2; k <= n; k++) if (words[k] in NAMED) colour("colour name " words[k])
+      }
     }
-    function check_template(s,   rest) {
-      for (rest = uncomment(s, "<!--", "-->"); match(rest, /<button([[:space:]>\/]|$)/); rest = substr(rest, RSTART + RLENGTH))
+    function check_style(s) { check_css(uncomment(s, "/*", "*/", "(^|[[:space:]])//")) }
+    # check_template(s) — one template line: a plain <button>, and the value of each style or paint
+    # attribute, read as a declaration of that attribute
+    function check_template(s,   rest, a, i, n, words) {
+      s = uncomment(s, "<!--", "-->")
+      for (rest = s; match(rest, /<button([[:space:]>\/]|$)/); rest = substr(rest, RSTART + RLENGTH))
         report("plain <button>, use NcButton")
+      for (rest = tolower(s); match(rest, ATTRIBUTE);) {
+        a = substr(rest, RSTART, RLENGTH); rest = substr(rest, RSTART + RLENGTH)
+        i = index(a, "="); n = split(substr(a, 1, i - 1), words, NON_NAME)
+        a = substr(a, i + 2, length(a) - i - 2)
+        check_css(words[n] == "style" ? a : words[n] ": " a)
+      }
     }
     FNR == 1 {
       file = FILENAME; sub(/^\.\//, "", file)
