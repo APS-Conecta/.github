@@ -77,15 +77,18 @@ self_test() {
 
   # fixture NAME — a tree that passes the whole contract
   fixture() {
-    local d="$work/$1"
+    local d="$work/$1" f
     mkdir -p "$d/.github/ISSUE_TEMPLATE" "$d/profile"
-    cp "$ROOT/profile/README.md" "$d/profile/README.md"
-    cp "$ROOT/CONTRIBUTING.md" "$d/CONTRIBUTING.md"
-    cp "$ROOT/SECURITY.md" "$d/SECURITY.md"
-    cp "$ROOT/.github/PULL_REQUEST_TEMPLATE.md" "$d/.github/PULL_REQUEST_TEMPLATE.md"
-    cp "$ROOT/.github/ISSUE_TEMPLATE/error.yml" "$d/.github/ISSUE_TEMPLATE/error.yml"
-    cp "$ROOT/.github/ISSUE_TEMPLATE/tarea.yml" "$d/.github/ISSUE_TEMPLATE/tarea.yml"
+    for f in profile/README.md CONTRIBUTING.md SECURITY.md CODE_OF_CONDUCT.md .github/PULL_REQUEST_TEMPLATE.md \
+      .github/ISSUE_TEMPLATE/bug.yml .github/ISSUE_TEMPLATE/task.yml; do
+      cp "$ROOT/$f" "$d/$f"
+    done
     echo "$d"
+  }
+
+  # pad FILE N — append filler lines until FILE has N lines
+  pad() {
+    while [ "$(lines "$1")" -lt "$2" ]; do printf 'línea de relleno\n' >> "$1"; done
   }
 
   # must_pass NAME DIR — the fixture must pass
@@ -105,27 +108,50 @@ self_test() {
     fi
   }
 
-  local d
+  local d f
   d="$(fixture good)"
   must_pass "a tree that meets the contract" "$d"
 
-  d="$(fixture profile-long)"; printf 'línea de más\n' >> "$d/profile/README.md"
-  must_fail "profile/README.md over budget" "$d" "profile/README.md is 4 lines"
-
-  d="$(fixture contributing-long)"; printf 'línea de más\n' >> "$d/CONTRIBUTING.md"
-  must_fail "CONTRIBUTING.md not one line" "$d" "CONTRIBUTING.md is 2 lines"
+  # The caps from APS-Conecta/.github#22, written here apart from check_tree's: each file at its
+  # cap passes, one line over fails.
+  local -A expected_cap=([profile/README.md]=45 [CONTRIBUTING.md]=15 [SECURITY.md]=8
+    [.github/PULL_REQUEST_TEMPLATE.md]=10 [CODE_OF_CONDUCT.md]=86)
+  for f in "${!expected_cap[@]}"; do
+    d="$(fixture "at-cap-${f//\//-}")"; pad "$d/$f" "${expected_cap[$f]}"
+    must_pass "$f at its cap of ${expected_cap[$f]} lines" "$d"
+    d="$(fixture "over-cap-${f//\//-}")"; pad "$d/$f" "$((expected_cap[$f] + 1))"
+    must_fail "$f over its cap" "$d" "$f is $((expected_cap[$f] + 1)) lines, at most ${expected_cap[$f]}"
+  done
 
   d="$(fixture contributing-empty)"; : > "$d/CONTRIBUTING.md"
-  must_fail "CONTRIBUTING.md empty" "$d" "CONTRIBUTING.md is 0 lines"
-
-  d="$(fixture security-long)"; printf 'línea de más\notra línea\n' >> "$d/SECURITY.md"
-  must_fail "SECURITY.md over budget" "$d" "SECURITY.md is 7 lines"
-
-  d="$(fixture pr-long)"; for i in 1 2 3 4 5 6 7; do printf -- '- [ ] checkbox %s\n' "$i" >> "$d/.github/PULL_REQUEST_TEMPLATE.md"; done
-  must_fail "PR template over budget" "$d" "PULL_REQUEST_TEMPLATE.md is 11 lines"
+  must_fail "CONTRIBUTING.md empty" "$d" "CONTRIBUTING.md is empty"
 
   d="$(fixture no-security)"; rm "$d/SECURITY.md"
   must_fail "SECURITY.md missing" "$d" "SECURITY.md is missing"
+
+  d="$(fixture no-code-of-conduct)"; rm "$d/CODE_OF_CONDUCT.md"
+  must_fail "no Código de conducta" "$d" "CODE_OF_CONDUCT.md is missing"
+
+  d="$(fixture no-channel-line)"
+  sed -i 's/«Report content» → «Report to repository admins».*aparezca\./[INSERTAR MÉTODO DE CONTACTO]./' "$d/CODE_OF_CONDUCT.md"
+  must_fail "the Covenant's contact placeholder instead of the channel line" "$d" "CODE_OF_CONDUCT.md has no channel line"
+
+  d="$(fixture channel-without-fallback)"
+  sed -i 's/, o de «Report abuse» ante GitHub donde esa opción no aparezca//' "$d/CODE_OF_CONDUCT.md"
+  must_fail "a channel line without «Report abuse»" "$d" "CODE_OF_CONDUCT.md has no channel line"
+
+  d="$(fixture channel-without-admins)"
+  sed -i 's/«Report content» → «Report to repository admins» en el issue, el pull request o el comentario, o de //' "$d/CODE_OF_CONDUCT.md"
+  must_fail "a channel line without «Report to repository admins»" "$d" "CODE_OF_CONDUCT.md has no channel line"
+
+  # The two routes on two lines, the leading blank line dropped so the length stays at the cap.
+  d="$(fixture channel-split)"
+  sed -i -e 1d -e 's/, o de «Report abuse»/,\no de «Report abuse»/' "$d/CODE_OF_CONDUCT.md"
+  must_fail "the two routes on separate lines" "$d" "CODE_OF_CONDUCT.md has no channel line"
+
+  d="$(fixture code-of-conduct-banned-word)"
+  sed -i '1s/^/una línea con private dentro/' "$d/CODE_OF_CONDUCT.md"
+  must_pass "a banned word in the Código de conducta, the Covenant's own text" "$d"
 
   d="$(fixture no-security-banned)"
   rm "$d/SECURITY.md"; printf 'a line with private inside\n' >> "$d/CONTRIBUTING.md"
@@ -139,23 +165,23 @@ self_test() {
   done
 
   d="$(fixture form-untyped)"
-  sed -i '/^type:/d' "$d/.github/ISSUE_TEMPLATE/error.yml"
-  must_fail "form without a type" "$d" "error.yml carries no top-level"
+  sed -i '/^type:/d' "$d/.github/ISSUE_TEMPLATE/bug.yml"
+  must_fail "form without a type" "$d" "bug.yml carries no top-level"
 
   d="$(fixture form-foreign-type)"
-  sed -i 's/^type: Bug$/type: Feature/' "$d/.github/ISSUE_TEMPLATE/error.yml"
-  must_fail "form with a foreign type" "$d" "error.yml carries no top-level"
+  sed -i 's/^type: Bug$/type: Feature/' "$d/.github/ISSUE_TEMPLATE/bug.yml"
+  must_fail "form with a foreign type" "$d" "bug.yml carries no top-level"
 
-  d="$(fixture no-task)"; rm "$d/.github/ISSUE_TEMPLATE/tarea.yml"
+  d="$(fixture no-task)"; rm "$d/.github/ISSUE_TEMPLATE/task.yml"
   must_fail "no form carries type: Task" "$d" "no issue form carries type: Task"
 
   d="$(fixture form-yaml-untyped)"
-  rm "$d/.github/ISSUE_TEMPLATE/error.yml"
-  printf 'name: Funcionalidad\ndescription: Algo nuevo.\nbody:\n  - type: textarea\n' > "$d/.github/ISSUE_TEMPLATE/feature.yaml"
+  rm "$d/.github/ISSUE_TEMPLATE/bug.yml"
+  printf 'name: Feature\ndescription: Something new.\nbody:\n  - type: textarea\n' > "$d/.github/ISSUE_TEMPLATE/feature.yaml"
   must_fail "an untyped .yaml form does not escape" "$d" "feature.yaml carries no top-level"
 
   d="$(fixture form-yaml-typed)"
-  mv "$d/.github/ISSUE_TEMPLATE/error.yml" "$d/.github/ISSUE_TEMPLATE/error.yaml"
+  mv "$d/.github/ISSUE_TEMPLATE/bug.yml" "$d/.github/ISSUE_TEMPLATE/bug.yaml"
   must_pass "a typed .yaml form counts as a form" "$d"
 
   d="$(fixture with-chooser)"
