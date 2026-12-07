@@ -62,7 +62,8 @@ check_tree() {
 
   # A .css or .scss file is all style. A .vue file is read in its top-level <template> and <style>
   # blocks, whose tags sit at the start of a line (a one-line block closes on its own line); its
-  # <script> is not read. A template's attribute is read when its value closes on the same line.
+  # <script> is not read. A template's attribute value that does not close on its line is read on
+  # each line it spans.
   awk -v names="$COLOUR_NAMES" -v q="'" '
     BEGIN {
       split(names, list)
@@ -71,8 +72,9 @@ check_tree() {
       NON_NAME = "[^a-z0-9_-]+"
       # A declaration: a property, quoted in a style binding, then its value up to ;, { or } or the end
       DECLARATION = "[a-z0-9_-]+[\"" q "]?[[:space:]]*:[^;{}]*"
-      # A style or SVG paint attribute, bound or not, in either quote
-      ATTRIBUTE = "(^|[[:space:]])(v-bind:|:)?(style|fill|stroke|stop-color|flood-color|lighting-color|color)=(\"[^\"]*\"|" q "[^" q "]*" q ")"
+      # A style or SVG paint attribute, bound or not, in either quote; a value that does not close
+      # runs to the end of the line
+      ATTRIBUTE = "(^|[[:space:]])(v-bind:|:)?(style|fill|stroke|stop-color|flood-color|lighting-color|color)=(\"[^\"]*\"?|" q "[^" q "]*" q "?)"
     }
     # uncomment(s, opener, closer, line) — s without its comments: opener to closer, which
     # in_comment carries across lines, and, given the line regex, a comment to the end of the line.
@@ -148,34 +150,63 @@ check_tree() {
         d = substr(rest, RSTART, RLENGTH); rest = substr(rest, RSTART + RLENGTH)
         if (substr(rest, 1, 1) == "{") continue
         n = split(d, words, NON_NAME); value = substr(d, index(d, ":") + 1)
-        if ((words[1] == "font" || words[1] == "font-family") && (family = font_family(words[1], value)) != "")
+        # The camelCase key of a style binding, fontFamily, is read as font-family
+        if (words[1] ~ /^font(-?family)?$/ && (family = font_family(words[1], value)) != "")
           report("font family (" family "), use inherit or var(--font-face)")
         for (k = 2; k <= n; k++) if (words[k] in NAMED) colour("colour name " words[k])
       }
     }
     function check_style(s) { check_css(uncomment(s, "/*", "*/", "(^|[[:space:]])//")) }
+    # check_value(name, bound, value) — the value of a style or paint attribute, read as a declaration of
+    # that attribute. A bound value is a JavaScript expression: it is read without its quotes, each
+    # comma outside quotes ending a declaration, so each entry of an object is its own.
+    function check_value(name, bound, value,   out, i, c, quote) {
+      if (bound) {
+        out = ""; quote = ""
+        for (i = 1; i <= length(value); i++) {
+          c = substr(value, i, 1)
+          if (quote != "") { if (c == quote) { quote = ""; continue } }
+          else if (c == "\"" || c == q) { quote = c; continue }
+          else if (c == ",") c = ";"
+          out = out c
+        }
+        value = out
+      }
+      check_css(name == "style" ? value : name ": " value)
+    }
     # check_template(s) — one template line: a plain <button>, and the value of each style or paint
-    # attribute, read as a declaration of that attribute
-    function check_template(s,   rest, a, i, n, words) {
+    # attribute. A value that does not close on its line carries onto the next lines (open_quote), each
+    # read on its own line.
+    function check_template(s,   rest, a, i, n, words, c, bound) {
       s = uncomment(s, "<!--", "-->")
       for (rest = s; match(rest, /<button([[:space:]>\/]|$)/); rest = substr(rest, RSTART + RLENGTH))
         report("plain <button>, use NcButton")
-      for (rest = tolower(s); match(rest, ATTRIBUTE);) {
+      rest = tolower(s)
+      if (open_quote != "") {
+        i = index(rest, open_quote)
+        check_value(open_name, open_bound, i ? substr(rest, 1, i - 1) : rest)
+        if (!i) return
+        rest = substr(rest, i + 1); open_quote = ""
+      }
+      while (match(rest, ATTRIBUTE)) {
         a = substr(rest, RSTART, RLENGTH); rest = substr(rest, RSTART + RLENGTH)
         i = index(a, "="); n = split(substr(a, 1, i - 1), words, NON_NAME)
-        a = substr(a, i + 2, length(a) - i - 2)
-        check_css(words[n] == "style" ? a : words[n] ": " a)
+        bound = index(substr(a, 1, i - 1), ":") > 0
+        c = substr(a, i + 1, 1); a = substr(a, i + 2)
+        if (a != "" && substr(a, length(a)) == c) a = substr(a, 1, length(a) - 1)
+        else { open_quote = c; open_name = words[n]; open_bound = bound }
+        check_value(words[n], bound, a)
       }
     }
     FNR == 1 {
       file = FILENAME; sub(/^\.\//, "", file)
-      vue = file ~ /\.vue$/; section = vue ? "" : "style"; in_comment = 0
+      vue = file ~ /\.vue$/; section = vue ? "" : "style"; in_comment = 0; open_quote = ""
     }
-    vue && section == "" && /^<template([[:space:]>]|$)/ { section = "template"; in_comment = 0 }
+    vue && section == "" && /^<template([[:space:]>]|$)/ { section = "template"; in_comment = 0; open_quote = "" }
     vue && section == "" && /^<style([[:space:]>]|$)/ { section = "style"; in_comment = 0 }
     section == "style" { check_style($0) }
     section == "template" { check_template($0) }
-    vue && (/^<\/(template|style)>/ || /^<(template|style)([[:space:]>]).*<\/(template|style)>[[:space:]]*$/) { section = ""; in_comment = 0 }
+    vue && (/^<\/(template|style)>/ || /^<(template|style)([[:space:]>]).*<\/(template|style)>[[:space:]]*$/) { section = ""; in_comment = 0; open_quote = "" }
     END { exit bad }
   ' "${files[@]}"
 }
