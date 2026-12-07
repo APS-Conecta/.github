@@ -4,8 +4,8 @@
 # The fork-rebase runbook
 
 How an APS-Conecta fork app takes a new upstream: **rebase**, one local feature per commit,
-then verify with the repo's own gates. Written from the IntraVox rebase (instalador #35 —
-47 local commits onto a pre-rewrite upstream, eight conflict seams resolved by hand);
+then verify with the repo's own gates. Written from the IntraVox rebase (47 local commits
+onto a pre-rewrite upstream, eight conflict seams resolved by hand);
 eurooffice follows the same road.
 
 A rebase rewrites the fork's `main`. Do it on a branch, keep a backup ref, and diff the
@@ -82,5 +82,5 @@ Before a fork's first `v*` tag can publish, the repo needs — once, by the owne
 - a **`v*` tag ruleset** restricting tags to the owner (`v-tags-owner-only` on the repos
   that have it).
 
-Territorio found these already in place; IntraVox's had to be created mid-flight
-(instalador #35). The shared workflow's header names the same list.
+Territorio found these already in place; IntraVox's had to be created mid-flight.
+The shared workflow's header names the same list.
