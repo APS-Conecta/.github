@@ -156,7 +156,7 @@ sign() {
     | signify -S -s "$work/apps.sec" -m "$out/SHA256SUMS" -x "$out/SHA256SUMS.minisig" \
     || { rm -f "$out/SHA256SUMS.minisig"; die "signing failed: wrong APP_SIGNING_KEY or APP_SIGNING_KEY_PASSWORD"; }
   signify -V -q -p "$pub" -m "$out/SHA256SUMS" -x "$out/SHA256SUMS.minisig" \
-    || die "the signature does not verify against $pub; the key is not the app key the installer trusts"
+    || die "the signature does not verify against $pub; the key is not the app key the suite trusts"
   ( cd "$out" && sha256sum -c --quiet SHA256SUMS ) || die "SHA256SUMS does not match the files beside it"
 }
 

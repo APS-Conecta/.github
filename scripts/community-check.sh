@@ -2,15 +2,20 @@
 # SPDX-FileCopyrightText: 2026 APS Conecta
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-# Checks the org's community files against docs-SSOT T06, as amended by K2 and K3
-# (APS-Conecta/instalador#71), so the budgets stay enforced in CI instead of by hand:
+# Checks the org's community files against spec APS-Conecta/.github#22, so the caps stay
+# enforced in CI instead of by hand:
 #
-#   profile/README.md                at most 3 lines
-#   CONTRIBUTING.md                  exactly 1 line
-#   SECURITY.md                      at most 6 lines
+#   profile/README.md                at most 45 lines
+#   CONTRIBUTING.md                  at most 15 lines
+#   SECURITY.md                      at most 8 lines
 #   .github/PULL_REQUEST_TEMPLATE.md at most 10 lines
-#   none of the four contains (case-insensitive): privad, private, aprobaci,
-#     approval, hackerone, apsconecta.cl
+#   CODE_OF_CONDUCT.md               at most 86 lines, the Contributor Covenant 2.1's length
+#   each of the five exists and is not empty
+#   CODE_OF_CONDUCT.md has one line naming both reporting routes, «Report content» →
+#     «Report to repository admins» and «Report abuse»: its channel line
+#   none of the other four contains (case-insensitive): privad, private, aprobaci,
+#     approval, hackerone, apsconecta.cl; CODE_OF_CONDUCT.md is the Covenant verbatim, whose
+#     own text says «privado», and is not scanned
 #   every .github/ISSUE_TEMPLATE/*.yml or *.yaml carries a top-level `type:` of
 #     Bug or Task, and both types are present; config.yml/config.yaml is GitHub's
 #     chooser, not a form, and is not checked
@@ -29,26 +34,37 @@ die() { echo "community-check: $*" >&2; exit 1; }
 
 lines() { awk 'END { print NR }' "$1"; }
 
+# The Código de conducta's two reporting routes, which its channel line names together.
+CHANNEL_ADMINS='«Report content» → «Report to repository admins»'
+CHANNEL_ABUSE='«Report abuse»'
+
 # check_tree DIR — the contract, over one tree. Sets bad=1 and reports every violation.
 check_tree() {
-  local dir="$1" bad=0 f n t types="" present=()
-  local -A budget=([profile/README.md]=3 [CONTRIBUTING.md]=1 [SECURITY.md]=6 [.github/PULL_REQUEST_TEMPLATE.md]=10)
+  local dir="$1" bad=0 f n t types="" scanned=()
+  local -A cap=([profile/README.md]=45 [CONTRIBUTING.md]=15 [SECURITY.md]=8
+    [.github/PULL_REQUEST_TEMPLATE.md]=10 [CODE_OF_CONDUCT.md]=86)
 
-  for f in "${!budget[@]}"; do
+  for f in "${!cap[@]}"; do
     if [ ! -f "$dir/$f" ]; then
       fail "$f is missing"
       continue
     fi
-    present+=("$dir/$f")
+    # The Código de conducta is the Covenant verbatim: its own words stay out of the banned-word scan.
+    [ "$f" = CODE_OF_CONDUCT.md ] || scanned+=("$dir/$f")
     n="$(lines "$dir/$f")"
-    if [ "$f" = CONTRIBUTING.md ]; then
-      [ "$n" -eq "${budget[$f]}" ] || fail "$f is $n lines, exactly ${budget[$f]} required"
-    else
-      [ "$n" -le "${budget[$f]}" ] || fail "$f is $n lines, at most ${budget[$f]}"
+    if [ "$n" -eq 0 ]; then
+      fail "$f is empty"
+    elif [ "$n" -gt "${cap[$f]}" ]; then
+      fail "$f is $n lines, at most ${cap[$f]}"
     fi
   done
 
-  if [ "${#present[@]}" -gt 0 ] && grep -riEn 'privad|private|aprobaci|approval|hackerone|apsconecta\.cl' "${present[@]}"; then
+  if [ -f "$dir/CODE_OF_CONDUCT.md" ] && ! awk -v admins="$CHANNEL_ADMINS" -v abuse="$CHANNEL_ABUSE" \
+    'index($0, admins) && index($0, abuse) { found = 1 } END { exit !found }' "$dir/CODE_OF_CONDUCT.md"; then
+    fail "CODE_OF_CONDUCT.md has no channel line naming both $CHANNEL_ADMINS and $CHANNEL_ABUSE"
+  fi
+
+  if [ "${#scanned[@]}" -gt 0 ] && grep -riEn 'privad|private|aprobaci|approval|hackerone|apsconecta\.cl' "${scanned[@]}"; then
     fail "a banned word is in a community file (see matches above)"
   fi
 
@@ -77,15 +93,18 @@ self_test() {
 
   # fixture NAME — a tree that passes the whole contract
   fixture() {
-    local d="$work/$1"
+    local d="$work/$1" f
     mkdir -p "$d/.github/ISSUE_TEMPLATE" "$d/profile"
-    cp "$ROOT/profile/README.md" "$d/profile/README.md"
-    cp "$ROOT/CONTRIBUTING.md" "$d/CONTRIBUTING.md"
-    cp "$ROOT/SECURITY.md" "$d/SECURITY.md"
-    cp "$ROOT/.github/PULL_REQUEST_TEMPLATE.md" "$d/.github/PULL_REQUEST_TEMPLATE.md"
-    cp "$ROOT/.github/ISSUE_TEMPLATE/error.yml" "$d/.github/ISSUE_TEMPLATE/error.yml"
-    cp "$ROOT/.github/ISSUE_TEMPLATE/tarea.yml" "$d/.github/ISSUE_TEMPLATE/tarea.yml"
+    for f in profile/README.md CONTRIBUTING.md SECURITY.md CODE_OF_CONDUCT.md .github/PULL_REQUEST_TEMPLATE.md \
+      .github/ISSUE_TEMPLATE/bug.yml .github/ISSUE_TEMPLATE/task.yml; do
+      cp "$ROOT/$f" "$d/$f"
+    done
     echo "$d"
+  }
+
+  # pad FILE N — append filler lines until FILE has N lines
+  pad() {
+    while [ "$(lines "$1")" -lt "$2" ]; do printf 'línea de relleno\n' >> "$1"; done
   }
 
   # must_pass NAME DIR — the fixture must pass
@@ -95,37 +114,62 @@ self_test() {
     fi
   }
 
-  # must_fail NAME DIR PATTERN — the fixture must fail naming PATTERN
+  # must_fail NAME DIR PATTERN [ABSENT] — the fixture must fail naming PATTERN, and not ABSENT when given
   must_fail() {
     local out
     if out="$(check_tree "$2" 2>&1)"; then
       echo "self-test: $1 should fail, passed"; failures=1
     elif ! grep -q "$3" <<<"$out"; then
       echo "self-test: $1 failed without naming '$3':"; echo "$out"; failures=1
+    elif [ -n "${4:-}" ] && grep -q "$4" <<<"$out"; then
+      echo "self-test: $1 failed naming '$4' as well:"; echo "$out"; failures=1
     fi
   }
 
-  local d
+  local d f
   d="$(fixture good)"
   must_pass "a tree that meets the contract" "$d"
 
-  d="$(fixture profile-long)"; printf 'línea de más\n' >> "$d/profile/README.md"
-  must_fail "profile/README.md over budget" "$d" "profile/README.md is 4 lines"
-
-  d="$(fixture contributing-long)"; printf 'línea de más\n' >> "$d/CONTRIBUTING.md"
-  must_fail "CONTRIBUTING.md not one line" "$d" "CONTRIBUTING.md is 2 lines"
+  # The caps from APS-Conecta/.github#22, written here apart from check_tree's: each file at its
+  # cap passes, one line over fails.
+  local -A expected_cap=([profile/README.md]=45 [CONTRIBUTING.md]=15 [SECURITY.md]=8
+    [.github/PULL_REQUEST_TEMPLATE.md]=10 [CODE_OF_CONDUCT.md]=86)
+  for f in "${!expected_cap[@]}"; do
+    d="$(fixture "at-cap-${f//\//-}")"; pad "$d/$f" "${expected_cap[$f]}"
+    must_pass "$f at its cap of ${expected_cap[$f]} lines" "$d"
+    d="$(fixture "over-cap-${f//\//-}")"; pad "$d/$f" "$((expected_cap[$f] + 1))"
+    must_fail "$f over its cap" "$d" "$f is $((expected_cap[$f] + 1)) lines, at most ${expected_cap[$f]}"
+  done
 
   d="$(fixture contributing-empty)"; : > "$d/CONTRIBUTING.md"
-  must_fail "CONTRIBUTING.md empty" "$d" "CONTRIBUTING.md is 0 lines"
-
-  d="$(fixture security-long)"; printf 'línea de más\notra línea\n' >> "$d/SECURITY.md"
-  must_fail "SECURITY.md over budget" "$d" "SECURITY.md is 7 lines"
-
-  d="$(fixture pr-long)"; for i in 1 2 3 4 5 6 7; do printf -- '- [ ] checkbox %s\n' "$i" >> "$d/.github/PULL_REQUEST_TEMPLATE.md"; done
-  must_fail "PR template over budget" "$d" "PULL_REQUEST_TEMPLATE.md is 11 lines"
+  must_fail "CONTRIBUTING.md empty" "$d" "CONTRIBUTING.md is empty"
 
   d="$(fixture no-security)"; rm "$d/SECURITY.md"
   must_fail "SECURITY.md missing" "$d" "SECURITY.md is missing"
+
+  d="$(fixture no-code-of-conduct)"; rm "$d/CODE_OF_CONDUCT.md"
+  must_fail "no Código de conducta" "$d" "CODE_OF_CONDUCT.md is missing" "has no channel line"
+
+  d="$(fixture no-channel-line)"
+  sed -i 's/«Report content» → «Report to repository admins».*aparezca\./[INSERTAR MÉTODO DE CONTACTO]./' "$d/CODE_OF_CONDUCT.md"
+  must_fail "the Covenant's contact placeholder instead of the channel line" "$d" "CODE_OF_CONDUCT.md has no channel line"
+
+  d="$(fixture channel-without-fallback)"
+  sed -i 's/, o de «Report abuse» ante GitHub donde esa opción no aparezca//' "$d/CODE_OF_CONDUCT.md"
+  must_fail "a channel line without «Report abuse»" "$d" "CODE_OF_CONDUCT.md has no channel line"
+
+  d="$(fixture channel-without-admins)"
+  sed -i 's/«Report content» → «Report to repository admins» en el issue, el pull request o el comentario, o de //' "$d/CODE_OF_CONDUCT.md"
+  must_fail "a channel line without «Report to repository admins»" "$d" "CODE_OF_CONDUCT.md has no channel line"
+
+  # The two routes on two lines, the leading blank line dropped so the length stays at the cap.
+  d="$(fixture channel-split)"
+  sed -i -e 1d -e 's/, o de «Report abuse»/,\no de «Report abuse»/' "$d/CODE_OF_CONDUCT.md"
+  must_fail "the two routes on separate lines" "$d" "CODE_OF_CONDUCT.md has no channel line"
+
+  d="$(fixture code-of-conduct-banned-word)"
+  sed -i '1s/^/una línea con private dentro/' "$d/CODE_OF_CONDUCT.md"
+  must_pass "a banned word in the Código de conducta, the Covenant's own text" "$d"
 
   d="$(fixture no-security-banned)"
   rm "$d/SECURITY.md"; printf 'a line with private inside\n' >> "$d/CONTRIBUTING.md"
@@ -139,23 +183,23 @@ self_test() {
   done
 
   d="$(fixture form-untyped)"
-  sed -i '/^type:/d' "$d/.github/ISSUE_TEMPLATE/error.yml"
-  must_fail "form without a type" "$d" "error.yml carries no top-level"
+  sed -i '/^type:/d' "$d/.github/ISSUE_TEMPLATE/bug.yml"
+  must_fail "form without a type" "$d" "bug.yml carries no top-level"
 
   d="$(fixture form-foreign-type)"
-  sed -i 's/^type: Bug$/type: Feature/' "$d/.github/ISSUE_TEMPLATE/error.yml"
-  must_fail "form with a foreign type" "$d" "error.yml carries no top-level"
+  sed -i 's/^type: Bug$/type: Feature/' "$d/.github/ISSUE_TEMPLATE/bug.yml"
+  must_fail "form with a foreign type" "$d" "bug.yml carries no top-level"
 
-  d="$(fixture no-task)"; rm "$d/.github/ISSUE_TEMPLATE/tarea.yml"
+  d="$(fixture no-task)"; rm "$d/.github/ISSUE_TEMPLATE/task.yml"
   must_fail "no form carries type: Task" "$d" "no issue form carries type: Task"
 
   d="$(fixture form-yaml-untyped)"
-  rm "$d/.github/ISSUE_TEMPLATE/error.yml"
-  printf 'name: Funcionalidad\ndescription: Algo nuevo.\nbody:\n  - type: textarea\n' > "$d/.github/ISSUE_TEMPLATE/feature.yaml"
+  rm "$d/.github/ISSUE_TEMPLATE/bug.yml"
+  printf 'name: Feature\ndescription: Something new.\nbody:\n  - type: textarea\n' > "$d/.github/ISSUE_TEMPLATE/feature.yaml"
   must_fail "an untyped .yaml form does not escape" "$d" "feature.yaml carries no top-level"
 
   d="$(fixture form-yaml-typed)"
-  mv "$d/.github/ISSUE_TEMPLATE/error.yml" "$d/.github/ISSUE_TEMPLATE/error.yaml"
+  mv "$d/.github/ISSUE_TEMPLATE/bug.yml" "$d/.github/ISSUE_TEMPLATE/bug.yaml"
   must_pass "a typed .yaml form counts as a form" "$d"
 
   d="$(fixture with-chooser)"
