@@ -2,15 +2,20 @@
 # SPDX-FileCopyrightText: 2026 APS Conecta
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-# Checks the org's community files against docs-SSOT T06, as amended by K2 and K3
-# (APS-Conecta/instalador#71), so the budgets stay enforced in CI instead of by hand:
+# Checks the org's community files against spec APS-Conecta/.github#22, so the caps stay
+# enforced in CI instead of by hand:
 #
-#   profile/README.md                at most 3 lines
-#   CONTRIBUTING.md                  exactly 1 line
-#   SECURITY.md                      at most 6 lines
+#   profile/README.md                at most 45 lines
+#   CONTRIBUTING.md                  at most 15 lines
+#   SECURITY.md                      at most 8 lines
 #   .github/PULL_REQUEST_TEMPLATE.md at most 10 lines
-#   none of the four contains (case-insensitive): privad, private, aprobaci,
-#     approval, hackerone, apsconecta.cl
+#   CODE_OF_CONDUCT.md               at most 86 lines, the Contributor Covenant 2.1's length
+#   each of the five exists and is not empty
+#   CODE_OF_CONDUCT.md has one line naming both reporting routes, «Report content» →
+#     «Report to repository admins» and «Report abuse»: its channel line
+#   none of the other four contains (case-insensitive): privad, private, aprobaci,
+#     approval, hackerone, apsconecta.cl; CODE_OF_CONDUCT.md is the Covenant verbatim, whose
+#     own text says «privado», and is not scanned
 #   every .github/ISSUE_TEMPLATE/*.yml or *.yaml carries a top-level `type:` of
 #     Bug or Task, and both types are present; config.yml/config.yaml is GitHub's
 #     chooser, not a form, and is not checked
@@ -29,26 +34,37 @@ die() { echo "community-check: $*" >&2; exit 1; }
 
 lines() { awk 'END { print NR }' "$1"; }
 
+# The Código de conducta's two reporting routes, which its channel line names together.
+CHANNEL_ADMINS='«Report content» → «Report to repository admins»'
+CHANNEL_ABUSE='«Report abuse»'
+
 # check_tree DIR — the contract, over one tree. Sets bad=1 and reports every violation.
 check_tree() {
-  local dir="$1" bad=0 f n t types="" present=()
-  local -A budget=([profile/README.md]=3 [CONTRIBUTING.md]=1 [SECURITY.md]=6 [.github/PULL_REQUEST_TEMPLATE.md]=10)
+  local dir="$1" bad=0 f n t types="" scanned=()
+  local -A cap=([profile/README.md]=45 [CONTRIBUTING.md]=15 [SECURITY.md]=8
+    [.github/PULL_REQUEST_TEMPLATE.md]=10 [CODE_OF_CONDUCT.md]=86)
 
-  for f in "${!budget[@]}"; do
+  for f in "${!cap[@]}"; do
     if [ ! -f "$dir/$f" ]; then
       fail "$f is missing"
       continue
     fi
-    present+=("$dir/$f")
+    # The Código de conducta is the Covenant verbatim: its own words stay out of the banned-word scan.
+    [ "$f" = CODE_OF_CONDUCT.md ] || scanned+=("$dir/$f")
     n="$(lines "$dir/$f")"
-    if [ "$f" = CONTRIBUTING.md ]; then
-      [ "$n" -eq "${budget[$f]}" ] || fail "$f is $n lines, exactly ${budget[$f]} required"
-    else
-      [ "$n" -le "${budget[$f]}" ] || fail "$f is $n lines, at most ${budget[$f]}"
+    if [ "$n" -eq 0 ]; then
+      fail "$f is empty"
+    elif [ "$n" -gt "${cap[$f]}" ]; then
+      fail "$f is $n lines, at most ${cap[$f]}"
     fi
   done
 
-  if [ "${#present[@]}" -gt 0 ] && grep -riEn 'privad|private|aprobaci|approval|hackerone|apsconecta\.cl' "${present[@]}"; then
+  if [ -f "$dir/CODE_OF_CONDUCT.md" ] && ! awk -v admins="$CHANNEL_ADMINS" -v abuse="$CHANNEL_ABUSE" \
+    'index($0, admins) && index($0, abuse) { found = 1 } END { exit !found }' "$dir/CODE_OF_CONDUCT.md"; then
+    fail "CODE_OF_CONDUCT.md has no channel line naming both $CHANNEL_ADMINS and $CHANNEL_ABUSE"
+  fi
+
+  if [ "${#scanned[@]}" -gt 0 ] && grep -riEn 'privad|private|aprobaci|approval|hackerone|apsconecta\.cl' "${scanned[@]}"; then
     fail "a banned word is in a community file (see matches above)"
   fi
 
