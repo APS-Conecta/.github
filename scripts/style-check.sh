@@ -398,11 +398,13 @@ self_test() {
 
   d="$(fixture skipped)"
   local skip
-  for skip in node_modules vendor dist build js tests test __tests__ e2e l10n translationfiles; do
+  for skip in node_modules vendor lib/Vendor dist build js tests test __tests__ e2e l10n translationfiles; do
     mkdir -p "$d/$skip/deep"
     printf '.a { color: #fff; font-size: 12px; }\n' > "$d/$skip/deep/x.css"
   done
-  must_pass "vendored, built, test and translation folders are not read" "$d"
+  printf '.a { color: #fff; }\n' > "$d/lib/own.css"
+  must_report "vendored, built, test and translation folders are not read; a file beside lib/Vendor is" "$d" \
+    "lib/own.css:1: literal colour #fff$var"
 
   d="$(fixture path)"
   mkdir -p "$d/legacy"; printf '.a { color: #fff; }\n' > "$d/legacy/old.css"
