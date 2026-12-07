@@ -114,13 +114,15 @@ self_test() {
     fi
   }
 
-  # must_fail NAME DIR PATTERN — the fixture must fail naming PATTERN
+  # must_fail NAME DIR PATTERN [ABSENT] — the fixture must fail naming PATTERN, and not ABSENT when given
   must_fail() {
     local out
     if out="$(check_tree "$2" 2>&1)"; then
       echo "self-test: $1 should fail, passed"; failures=1
     elif ! grep -q "$3" <<<"$out"; then
       echo "self-test: $1 failed without naming '$3':"; echo "$out"; failures=1
+    elif [ -n "${4:-}" ] && grep -q "$4" <<<"$out"; then
+      echo "self-test: $1 failed naming '$4' as well:"; echo "$out"; failures=1
     fi
   }
 
@@ -146,7 +148,7 @@ self_test() {
   must_fail "SECURITY.md missing" "$d" "SECURITY.md is missing"
 
   d="$(fixture no-code-of-conduct)"; rm "$d/CODE_OF_CONDUCT.md"
-  must_fail "no Código de conducta" "$d" "CODE_OF_CONDUCT.md is missing"
+  must_fail "no Código de conducta" "$d" "CODE_OF_CONDUCT.md is missing" "has no channel line"
 
   d="$(fixture no-channel-line)"
   sed -i 's/«Report content» → «Report to repository admins».*aparezca\./[INSERTAR MÉTODO DE CONTACTO]./' "$d/CODE_OF_CONDUCT.md"
