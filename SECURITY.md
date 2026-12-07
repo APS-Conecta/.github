@@ -1,5 +1,6 @@
 # Política de seguridad
 
-No abra un issue público para informar un problema de seguridad. Use «Report a vulnerability» (Security → Advisories) en el repositorio público afectado, o en APS-Conecta/instalador si el código no es público.
-Informe los problemas de componentes de terceros a su proyecto de origen.
-La divulgación es coordinada.
+Solo la última versión publicada de cada repositorio recibe correcciones de seguridad.
+Informe una vulnerabilidad con «Report a vulnerability» (Security → Advisories) en el repositorio afectado; es el único canal. No abra un issue público.
+No hay un plazo de respuesta comprometido.
+El aviso de seguridad se publica una vez publicada la versión que corrige la vulnerabilidad.

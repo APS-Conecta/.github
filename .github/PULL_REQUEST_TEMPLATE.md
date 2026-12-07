@@ -1,4 +1,5 @@
-- [ ] El título está en inglés y sigue Conventional Commits.
-- [ ] La compuerta del repositorio está en verde, o el PR indica qué no se ejecutó.
-- [ ] El sitio de documentación está al día si cambió un hecho.
-- [ ] Lleva la etiqueta `ai-assisted` si una IA ayudó.
+- [ ] The title is in English and follows Conventional Commits.
+- [ ] The body names the issue this pull request resolves.
+- [ ] The repository's gate («Inicio rápido de desarrollo» in its README) passes, or the body says which step did not run.
+- [ ] The documentation changes in this pull request when a fact changed.
+- [ ] An AI-assisted change carries the `ai-assisted` label and a `Co-Authored-By` trailer naming the model on each assisted commit.
