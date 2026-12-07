@@ -294,13 +294,17 @@ self_test() {
     "src/Red.vue:9: font family (600 1rem fraunces)$face"
 
   d="$(fixture bound)"
-  printf '<template>\n\t<p :style="{ color: \047red\047, background: \047white\047 }">Hola</p>\n\t<p v-bind:style="{ \047border-color\047: \047navy\047 }">Chao</p>\n\t<p :style="{ background: colour }">Dato</p>\n\t<p style=\047background: white; color: navy\047>Fin</p>\n</template>\n' > "$d/src/Bound.vue"
+  printf '<template>\n\t<p :style="{ color: \047red\047, background: \047white\047 }">Hola</p>\n\t<p v-bind:style="{ \047border-color\047: \047navy\047 }">Chao</p>\n\t<p :style="{ background: colour }">Dato</p>\n\t<p style=\047background: white; color: navy\047>Fin</p>\n\t<p :style="{ fontFamily: \047Fraunces\047 }">Uno</p>\n\t<p :style="{ color: c, \047font-family\047: \047Fraunces, serif\047 }">Dos</p>\n\t<p :style="{ \047font-family\047: \047var(--font-face)\047, font: \047inherit\047 }">Tres</p>\n\t<p\n\t\t:style="{\n\t\t\tcolor: \047white\047,\n\t\t}" fill="navy">Cuatro</p>\n</template>\n' > "$d/src/Bound.vue"
   must_report "a style binding in either spelling, never its data, and a single-quoted style attribute" "$d" \
     "src/Bound.vue:2: colour name red$var" \
     "src/Bound.vue:2: colour name white$var" \
     "src/Bound.vue:3: colour name navy$var" \
     "src/Bound.vue:5: colour name white$var" \
-    "src/Bound.vue:5: colour name navy$var"
+    "src/Bound.vue:5: colour name navy$var" \
+    "src/Bound.vue:6: font family (fraunces)$face" \
+    "src/Bound.vue:7: font family (fraunces, serif)$face" \
+    "src/Bound.vue:11: colour name white$var" \
+    "src/Bound.vue:12: colour name navy$var"
 
   d="$(fixture icon)"
   printf '<template>\n\t<svg><rect fill="red" stroke="white" /><path fill="none" stroke="currentColor" />\n\t\t<stop stop-color="Gold" /><feFlood flood-color="black" /><text :fill="\047navy\047">1</text></svg>\n\t<svg><feDiffuseLighting lighting-color="Snow" /><text color="maroon">2</text></svg>\n</template>\n' > "$d/src/Icon.vue"
