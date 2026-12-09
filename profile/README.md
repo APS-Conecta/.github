@@ -25,9 +25,6 @@ Plataforma de colaboración para centros de atención primaria de Chile. [Docume
 - [side_menu](https://github.com/APS-Conecta/side_menu): menú lateral personalizado.
 - [files-fulltextsearch](https://github.com/APS-Conecta/files-fulltextsearch): búsqueda en el contenido de los archivos.
 - [files-upload-guard](https://github.com/APS-Conecta/files-upload-guard): protección de cargas de archivos.
-- [auditoria](https://github.com/APS-Conecta/auditoria): registro de auditoría de las escrituras confirmadas a la IA.
-- [context_agent](https://github.com/APS-Conecta/context_agent): Context Agent, las herramientas que el agente de IA ejecuta en las aplicaciones.
-- [nextcloud-mcp-connector](https://github.com/APS-Conecta/nextcloud-mcp-connector): servidor MCP para Nextcloud.
 
 ## Bibliotecas y datos
 
