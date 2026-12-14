@@ -1,10 +1,10 @@
-<!-- aps-agent-rules: start e2adda9ae18dec26925115233bad4c59e5792902; generated, edit in APS-Conecta/.github -->
+<!-- aps-agent-rules: start 1555fb05373ce4a4014817ed0dfba82831c418d7; generated, edit in APS-Conecta/.github -->
 <!-- SPDX-FileCopyrightText: 2026 APS Conecta -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 
 # AGENTS.md: APS-Conecta/.github
 
-Every APS-Conecta repo follows these rules. The rules of this repo alone sit under "This repo", below the block.
+These shared rules are written once in APS-Conecta/.github. The rules of this repo alone sit under "This repo", below the block.
 
 - Language: code, identifiers, comments, tests, commits, PRs and issues are English. Text a person reads is Spanish (es-CL) in «tú». Domain terms keep the spelling `CONTEXT.md` gives them.
 - Names: a shipped table, column, route, operation id or API field is never renamed; anything else is renamed only in code the change already touches.

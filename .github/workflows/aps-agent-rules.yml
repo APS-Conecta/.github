@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
 # Generated from APS-Conecta/.github's agents/aps-agent-rules.yml: edit it there. It runs the shared
-# agent rules check, pinned to the commit that AGENTS.md's start marker names.
+# agent rules check, pinned to the commit that AGENTS.md's start marker names; agent-rules.yml's opening
+# comment at that commit says what it checks.
 name: APS agent rules
 
 on:
@@ -14,6 +15,6 @@ permissions: {}
 
 jobs:
   agent-rules:
-    uses: APS-Conecta/.github/.github/workflows/agent-rules.yml@e2adda9ae18dec26925115233bad4c59e5792902
+    uses: APS-Conecta/.github/.github/workflows/agent-rules.yml@1555fb05373ce4a4014817ed0dfba82831c418d7
     permissions:
       contents: read
