@@ -17,3 +17,4 @@ These shared rules are written once in APS-Conecta/.github. The rules of this re
 - Security work starts with the repo's threat model when it has one.
 - Cross-repo citations: `APS-Conecta/<repo>#N` and `<repo>#ADR-NNNN`.
 - Agent skills: issues on GitHub (`APS-Conecta/{{repo}}`) through `gh`, see `docs/agents/issue-tracker.md`; canonical triage labels, see `docs/agents/triage-labels.md`; `CONTEXT.md` plus `docs/adr/`, see `docs/agents/domain.md`.
+- `docs/agents/` and `.github/workflows/aps-agent-rules.yml` are rendered with this block from APS-Conecta/.github: edit them there.
