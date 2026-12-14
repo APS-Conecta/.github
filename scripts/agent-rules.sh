@@ -363,6 +363,7 @@ GH
   same "a created AGENTS.md ends with the end marker and an empty This repo section" "$(tail -n 3 "$d/AGENTS.md")" \
     "$(printf '<!-- aps-agent-rules: end -->\n\n## This repo')"
   holds "the block names the repo" "# AGENTS.md: APS-Conecta/totem" "$d/AGENTS.md"
+  holds "the block names the files rendered with it" "- \`docs/agents/\` and \`.github/workflows/aps-agent-rules.yml\` are rendered with this block from APS-Conecta/.github: edit them there." "$d/AGENTS.md"
   holds "the block holds b's rule" "- Fixture rule added at b." "$d/AGENTS.md"
   holds "the caller is pinned to the source commit" "    uses: APS-Conecta/.github/.github/workflows/agent-rules.yml@$b" "$d/.github/workflows/aps-agent-rules.yml"
   holds "the triage labels name the repo" "The skills speak in terms of five canonical triage roles. This file maps those roles to the actual label strings used in this repo's issue tracker (GitHub Issues on \`APS-Conecta/totem\`)." "$d/docs/agents/triage-labels.md"
