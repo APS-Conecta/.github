@@ -1,9 +1,9 @@
-# actionlint 1.7.12 predates the documented job.workflow_* context, which app-release.yml and
-# style-check.yml read.
+# actionlint 1.7.12 predates the documented job.workflow_* context, which app-release.yml,
+# style-check.yml and agent-rules.yml read.
 paths:
   .github/workflows/app-release.yml:
     ignore:
       - 'property "workflow_(repository|sha|ref)" is not defined'
-  .github/workflows/style-check.yml:
+  .github/workflows/{style-check,agent-rules}.yml:
     ignore:
       - 'property "workflow_(repository|sha)" is not defined'
