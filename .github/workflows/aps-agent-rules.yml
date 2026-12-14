@@ -15,6 +15,6 @@ permissions: {}
 
 jobs:
   agent-rules:
-    uses: APS-Conecta/.github/.github/workflows/agent-rules.yml@1555fb05373ce4a4014817ed0dfba82831c418d7
+    uses: APS-Conecta/.github/.github/workflows/agent-rules.yml@fa5e8b70cbcb763e8e4e65ffecb386d85e2f7e0d
     permissions:
       contents: read
