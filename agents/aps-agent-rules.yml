@@ -1,0 +1,19 @@
+# SPDX-FileCopyrightText: 2026 APS Conecta
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Generated from APS-Conecta/.github's agents/aps-agent-rules.yml: edit it there. It runs the shared
+# agent rules check, pinned to the commit that AGENTS.md's start marker names.
+name: APS agent rules
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  agent-rules:
+    uses: APS-Conecta/.github/.github/workflows/agent-rules.yml@{{commit}}
+    permissions:
+      contents: read
