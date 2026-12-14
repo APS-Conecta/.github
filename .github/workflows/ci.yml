@@ -65,3 +65,9 @@ jobs:
       contents: read
     with:
       path: tests/style-fixture
+
+  agent-rules-fixture:
+    name: Agent rules fixture caller
+    uses: ./.github/workflows/agent-rules.yml # zizmor: ignore[self-repository]
+    permissions:
+      contents: read

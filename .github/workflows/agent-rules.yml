@@ -1,0 +1,38 @@
+# SPDX-FileCopyrightText: 2026 APS Conecta
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The shared agent rules check. Each target repo's .github/workflows/aps-agent-rules.yml calls it, pinned by
+# commit SHA; scripts/agent-rules.sh writes that caller. It runs scripts/agent-rules.sh check on the caller's
+# checkout, whose header says what it compares and when it fails.
+name: Agent rules
+
+on:
+  workflow_call:
+
+permissions: {}
+
+jobs:
+  check:
+    name: Agent rules
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: repo
+          persist-credentials: false
+      - name: Check out the agent rules at this workflow's own commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: tools
+          persist-credentials: false
+      - name: Check the agent rules
+        working-directory: repo
+        env:
+          REPO: ${{ github.event.repository.name }}
+          VISIBILITY: ${{ github.event.repository.visibility }}
+        run: bash ../tools/scripts/agent-rules.sh check "$REPO" "$VISIBILITY"

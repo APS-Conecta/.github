@@ -36,13 +36,215 @@ shopt -s inherit_errexit
 SELF="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
 ROOT="$(dirname "$SELF")/.."
 
+ORG=APS-Conecta
+SOURCE_REPO="$ORG/.github"
+REMOTE="${AGENT_RULES_REMOTE:-https://github.com/$ORG}"
+# What a render reads: a change to any of them makes a new source commit.
+SOURCE_PATHS=(agents scripts/agent-rules.sh .github/workflows/agent-rules.yml)
 # The target repos of spec APS-Conecta/.github#30.
 TARGETS=(.github Databases IntraVox aps-common buscador-documental documentation epidemiologia estadistica
   eurooffice farmacia files-fulltextsearch files-upload-guard gestion-aio ia recursos-humanos side_menu territorio
   totem)
+START_PREFIX='<!-- aps-agent-rules: start '
+END_MARKER='<!-- aps-agent-rules: end -->'
 
 die() { echo "agent-rules: $*" >&2; exit 1; }
 usage() { die "usage: see the header of scripts/agent-rules.sh"; }
+
+# start_marker COMMIT — the start marker line for a block rendered at COMMIT
+start_marker() { printf '%s%s; generated, edit in %s -->\n' "$START_PREFIX" "$1" "$SOURCE_REPO"; }
+
+# ghgit ARG... — git, signed in through gh for the network
+ghgit() { git -c credential.helper= -c 'credential.helper=!gh auth git-credential' "$@"; }
+
+# check_args REPO VISIBILITY — refuse what a render cannot fill in
+check_args() {
+  [[ "$1" =~ ^[A-Za-z0-9._-]+$ ]] || die "repo '$1' must be a bare repo name, such as totem"
+  case "$2" in public | private | internal) ;; *) die "visibility '$2' must be public, private or internal" ;; esac
+}
+
+# is_target REPO — refuse a repo outside TARGETS
+is_target() {
+  local t
+  for t in "${TARGETS[@]}"; do [ "$t" = "$1" ] && return 0; done
+  die "$1 is not a target repo; the targets are: ${TARGETS[*]}"
+}
+
+# source_commit REV — the last commit at or before REV that changed SOURCE_PATHS
+source_commit() {
+  local c
+  c="$(git -C "$ROOT" log -1 --format=%H "$1" -- "${SOURCE_PATHS[@]}")"
+  [ -n "$c" ] || die "$1 holds no agent rules"
+  echo "$c"
+}
+
+# fill COMMIT REPO VISIBILITY TEMPLATE — agents/TEMPLATE at COMMIT, its placeholders filled in
+fill() {
+  local text
+  text="$(git -C "$ROOT" show "$1:agents/$4")"
+  text="${text//"{{commit}}"/"$1"}"
+  text="${text//"{{repo}}"/"$2"}"
+  printf '%s\n' "${text//"{{visibility}}"/"$3"}"
+}
+
+# block COMMIT REPO VISIBILITY — the block between its markers
+block() {
+  start_marker "$1"
+  fill "$@" block.md
+  echo "$END_MARKER"
+}
+
+# docs COMMIT — the docs/agents/ templates at COMMIT, one name a line
+docs() { git -C "$ROOT" ls-tree --name-only "$1:agents/docs"; }
+
+# locate FILE — prints the start line, the end line and the commit of FILE's block; prints nothing when FILE has
+# no start marker
+locate() {
+  local file="$1" starts ends line commit
+  mapfile -t starts < <(awk -v p="$START_PREFIX" 'index($0, p) == 1 { print NR }' "$file")
+  mapfile -t ends < <(awk -v m="$END_MARKER" '$0 == m { print NR }' "$file")
+  [ "${#starts[@]}" -gt 0 ] || return 0
+  if [ "${#starts[@]}" -ne 1 ] || [ "${#ends[@]}" -ne 1 ] || [ "${ends[0]}" -lt "${starts[0]}" ]; then
+    die "$file: the block needs one start marker line, then one end marker line ($END_MARKER)"
+  fi
+  line="$(sed -n "${starts[0]}p" "$file")"
+  commit="${line#"$START_PREFIX"}"
+  commit="${commit%%;*}"
+  if ! [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || [ "$line" != "$(start_marker "$commit")" ]; then
+    die "$file:${starts[0]}: the start marker must read $(start_marker '<40-hex commit>')"
+  fi
+  echo "${starts[0]} ${ends[0]} $commit"
+}
+
+# render COMMIT REPO VISIBILITY DIR — write the block, docs/agents/ and the caller at COMMIT into DIR
+render() {
+  local commit="$1" repo="$2" vis="$3" dir="$4" file pos s e text names name
+  check_args "$repo" "$vis"
+  [ -d "$dir" ] || die "$dir is not a directory"
+  file="$dir/AGENTS.md"
+  if [ ! -e "$file" ]; then
+    text="$(block "$commit" "$repo" "$vis"; printf '\n## This repo\n')"
+  else
+    pos="$(locate "$file")"
+    if [ -z "$pos" ]; then
+      text="$(block "$commit" "$repo" "$vis"; printf '\n## This repo\n\n'; cat "$file")"
+    else
+      read -r s e _ <<<"$pos"
+      text="$(head -n "$((s - 1))" "$file"; block "$commit" "$repo" "$vis"; tail -n "+$((e + 1))" "$file")"
+    fi
+  fi
+  printf '%s\n' "$text" > "$file"
+  mkdir -p "$dir/docs/agents" "$dir/.github/workflows"
+  names="$(docs "$commit")"
+  while read -r name; do
+    fill "$commit" "$repo" "$vis" "docs/$name" > "$dir/docs/agents/$name"
+  done <<<"$names"
+  fill "$commit" "$repo" "$vis" aps-agent-rules.yml > "$dir/.github/workflows/aps-agent-rules.yml"
+}
+
+# check REPO VISIBILITY DIR — fail with a diff where DIR's block or docs/agents/ differ from their render at the
+# commit the start marker names
+check() {
+  local repo="$1" vis="$2" dir="$3" pos s e commit names name bad=0
+  check_args "$repo" "$vis"
+  [ -f "$dir/AGENTS.md" ] || die "AGENTS.md is missing"
+  pos="$(locate "$dir/AGENTS.md")"
+  [ -n "$pos" ] || die "AGENTS.md has no start marker ($(start_marker '<commit>'))"
+  read -r s e commit <<<"$pos"
+  git -C "$ROOT" cat-file -e "$commit^{commit}" 2>/dev/null || git -C "$ROOT" fetch -q origin "$commit" 2>/dev/null ||
+    die "the start marker names $commit, a commit $SOURCE_REPO does not have"
+  git -C "$ROOT" cat-file -e "$commit:agents/block.md" 2>/dev/null || die "$commit holds no agent rules"
+
+  diff -u --label "AGENTS.md as rendered at $commit" --label AGENTS.md \
+    <(block "$commit" "$repo" "$vis") <(sed -n "${s},${e}p" "$dir/AGENTS.md") || bad=1
+  names="$(docs "$commit")"
+  while read -r name; do
+    if [ ! -f "$dir/docs/agents/$name" ]; then
+      echo "agent-rules: docs/agents/$name is missing"
+      bad=1
+    else
+      diff -u --label "docs/agents/$name as rendered at $commit" --label "docs/agents/$name" \
+        <(fill "$commit" "$repo" "$vis" "docs/$name") "$dir/docs/agents/$name" || bad=1
+    fi
+  done <<<"$names"
+  [ "$bad" -eq 0 ] || die "the block and docs/agents/ are generated from $SOURCE_REPO: undo the edits above, or change agents/ there and render again"
+}
+
+# sync_repo DRY_RUN REPO — render into a fresh clone of REPO and open one draft PR when a file changed;
+# DRY_RUN (--dry-run or empty) lists the changes instead
+sync_repo() {
+  local dry="$1" repo="$2" commit vis dir branch changes title url
+  is_target "$repo"
+  commit="$(source_commit HEAD)"
+  if [ -z "$dry" ]; then
+    git -C "$ROOT" fetch -q origin main
+    [ "$commit" = "$(source_commit FETCH_HEAD)" ] ||
+      die "HEAD's agent rules ($commit) are not main's: sync from an up-to-date main"
+  fi
+  vis="$(gh repo view "$ORG/$repo" --json visibility --jq '.visibility | ascii_downcase')"
+  work="$(mktemp -d)"
+  trap 'rm -rf "$work"' EXIT
+  dir="$work/$repo"
+  ghgit clone -q --depth 1 "$REMOTE/$repo.git" "$dir"
+  render "$commit" "$repo" "$vis" "$dir"
+  git -C "$dir" add -A
+  changes="$(git -C "$dir" diff --cached --name-status | awk '{ printf "%s%s %s", (NR > 1 ? ", " : ""), $1, $2 }')"
+  if [ -z "$changes" ]; then
+    echo "$repo: up to date at $commit"
+    return
+  fi
+  branch="chore/agent-rules-${commit:0:7}"
+  title="chore: render the shared agent rules at $SOURCE_REPO@${commit:0:7}"
+  if ghgit -C "$dir" ls-remote --exit-code --heads origin "$branch" >/dev/null; then
+    echo "$repo: $branch is already pushed"
+    return
+  fi
+  if [ -n "$dry" ]; then
+    echo "$repo: would change $changes"
+    return
+  fi
+  git -C "$dir" switch -q -c "$branch"
+  # The author is the identity of main's commits.
+  git -C "$dir" -c user.name="$(git -C "$dir" log -1 --format=%an)" -c user.email="$(git -C "$dir" log -1 --format=%ae)" \
+    commit -q -m "$title"
+  ghgit -C "$dir" push -q origin "$branch"
+  url="$(gh pr create -R "$ORG/$repo" --draft --head "$branch" --title "$title" \
+    --body "Rendered by scripts/agent-rules.sh sync from $SOURCE_REPO@$commit: the block in AGENTS.md, docs/agents/ and .github/workflows/aps-agent-rules.yml. Review the change in $SOURCE_REPO's agents/, not this copy.")"
+  echo "$repo: opened $url"
+}
+
+# report_repo REPO — whether REPO's marker names main's source commit
+report_repo() {
+  local repo="$1" main pos marker
+  is_target "$repo"
+  git -C "$ROOT" fetch -q origin main
+  main="$(source_commit FETCH_HEAD)"
+  work="$(mktemp -d)"
+  trap 'rm -rf "$work"' EXIT
+  ghgit clone -q --depth 1 --no-checkout "$REMOTE/$repo.git" "$work/$repo"
+  git -C "$work/$repo" show HEAD:AGENTS.md > "$work/AGENTS.md" 2>/dev/null || : > "$work/AGENTS.md"
+  pos="$(locate "$work/AGENTS.md")"
+  if [ -z "$pos" ]; then
+    echo "$repo: no marker, main is at $main"
+    return
+  fi
+  read -r _ _ marker <<<"$pos"
+  if [ "$marker" = "$main" ]; then
+    echo "$repo: up to date at $main"
+  else
+    echo "$repo: behind, marker $marker, main $main"
+  fi
+}
+
+# each_target COMMAND [ARG...] — this script's COMMAND ARG... TARGET for every target; one that fails says so and
+# the rest still run
+each_target() {
+  local repo bad=0
+  for repo in "${TARGETS[@]}"; do
+    "$BASH" "$SELF" "$@" "$repo" || { echo "$repo: failed"; bad=1; }
+  done
+  return "$bad"
+}
 
 self_test() {
   local failures=0 src a b c d
