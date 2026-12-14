@@ -1,3 +1,6 @@
+<!-- SPDX-FileCopyrightText: 2026 APS Conecta -->
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+
 # Issue tracker: GitHub
 
 Issues and specs for this repo live as GitHub issues on **`APS-Conecta/.github`** (public). Use the `gh` CLI for all operations.

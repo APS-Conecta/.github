@@ -1,17 +1,30 @@
-# AGENTS.md — .github
+<!-- aps-agent-rules: start e2adda9ae18dec26925115233bad4c59e5792902; generated, edit in APS-Conecta/.github -->
+<!-- SPDX-FileCopyrightText: 2026 APS Conecta -->
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 
-## Agent skills
+# AGENTS.md: APS-Conecta/.github
 
-### Issue tracker
+Every APS-Conecta repo follows these rules. The rules of this repo alone sit under "This repo", below the block.
 
-GitHub Issues on `APS-Conecta/.github`, via the `gh` CLI. See `docs/agents/issue-tracker.md`.
+- Language: code, identifiers, comments, tests, commits, PRs and issues are English. Text a person reads is Spanish (es-CL) in «tú». Domain terms keep the spelling `CONTEXT.md` gives them.
+- Names: a shipped table, column, route, operation id or API field is never renamed; anything else is renamed only in code the change already touches.
+- Change: the smallest change that fixes the root cause. DRY, KISS, YAGNI, SOLID.
+- Gate: before a PR, run what CI runs (the "This repo" section lists the commands). A step not run is named in the PR, never reported as passed. Never weaken a gate; fix the input.
+- Never hand-edit lockfiles, generated files, or dependency lists outside a ticket that names the dependency.
+- One ticket per PR, holding every change its description claims; under 50 lines of hand-written source (generated output and upstream syncs excluded).
+- Commits and PR titles: English Conventional Commits; trailer `Assisted-by: <agent>:<model>`; author = the identity of `main`'s commits; no `Signed-off-by`; never force-push `main`.
+- New files carry SPDX headers (`2026 APS Conecta`, `AGPL-3.0-or-later`).
+- Secrets never appear on a command line or in a log.
+- Security work starts with the repo's threat model when it has one.
+- Cross-repo citations: `APS-Conecta/<repo>#N` and `<repo>#ADR-NNNN`.
+- Agent skills: issues on GitHub (`APS-Conecta/.github`) through `gh`, see `docs/agents/issue-tracker.md`; canonical triage labels, see `docs/agents/triage-labels.md`; `CONTEXT.md` plus `docs/adr/`, see `docs/agents/domain.md`.
+<!-- aps-agent-rules: end -->
 
-### Triage labels
+## This repo
 
-Canonical vocabulary, unmodified: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`,
-`wontfix`. All five exist on the repo. See `docs/agents/triage-labels.md`.
-
-### Domain docs
-
-Single-context: `CONTEXT.md` for the vocabulary and `docs/adr/` for the decisions, both created lazily as
-terms and decisions get resolved. See `docs/agents/domain.md`.
+- Gate: every job of `.github/workflows/ci.yml`; its steps are the commands.
+- The block above, `docs/agents/` and `.github/workflows/aps-agent-rules.yml` are generated from `agents/` by
+  `scripts/agent-rules.sh`, whose header says how to render, check, sync and report them.
+- All five canonical triage labels exist on the repo.
+- Single-context: `CONTEXT.md` for the vocabulary and `docs/adr/` for the decisions, both created lazily as terms and
+  decisions get resolved.
