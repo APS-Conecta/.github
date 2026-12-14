@@ -117,6 +117,9 @@ self_test() {
     fi
   }
 
+  # want_report PATH:LINE FORM — adds the report of FORM at PATH:LINE to want, one report a line
+  want_report() { want+="${want:+$'\n'}$1: «$2» $tu"; }
+
   # The advice that ends each report.
   local tu="speaks as «usted», write it in «tú»" d want verb line
 
@@ -130,7 +133,7 @@ self_test() {
     Guarde Confirme Pida Haga Pulse Presione Espere Verifique Asegúrese Indique Contacte Introduzca Inténtelo; do
     line=$((line + 1))
     printf '%s esto.\n' "$verb" >> "$d/src/each.txt"
-    want+="${want:+$'\n'}src/each.txt:$line: «$verb» $tu"
+    want_report "src/each.txt:$line" "$verb"
   done
   must_report "each imperative of recursos-humanos' USTED list, opening a line" "$d" "$want" .
 
@@ -166,7 +169,7 @@ self_test() {
     Confírmeme:Confírmame Guárdelas:Guárdalas Pídales:Pídeles Escríbaselo:Escríbeselo; do
     line=$((line + 1)) usted="${pair%:*}" informal="${pair#*:}"
     printf '%s hoy. Si sobra, luego %s. %s hoy; luego %s.\n' "$usted" "${usted,}" "$informal" "${informal,}" >> "$d/src/pronoun.txt"
-    want+="${want:+$'\n'}src/pronoun.txt:$line: «$usted» $tu"$'\n'"src/pronoun.txt:$line: «${usted,}» $tu"
+    want_report "src/pronoun.txt:$line" "$usted"; want_report "src/pronoun.txt:$line" "${usted,}"
   done
   must_report "a «usted» form with an attached pronoun, opening a sentence and inside one; its «tú» form is not" "$d" "$want" .
 
@@ -175,7 +178,7 @@ self_test() {
     "$(printf '%0198d' 0)" "$(printf '%0199d' 0)" > "$d/src/inside.txt"
   want=""
   for hit in 1:avise 1:pulse 1:escriba 1:agregue 1:Revise 1:intente 2:Quite 2:deje 2:corrija 2:declare 2:reclasifique 2:restaure 2:ponga 3:cargue 5:avise; do
-    want+="${want:+$'\n'}src/inside.txt:${hit%:*}: «${hit#*:}» $tu"
+    want_report "src/inside.txt:${hit%:*}" "${hit#*:}"
   done
   must_report "inside a sentence in any case: after , ; : y e o, and after y once a comma or 200 characters part it from que" "$d" "$want" .
 
