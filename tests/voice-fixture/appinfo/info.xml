@@ -1,0 +1,9 @@
+<?xml version="1.0"?>
+<!-- SPDX-FileCopyrightText: 2026 APS Conecta -->
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<info>
+	<id>voz</id>
+	<name>Voz</name>
+	<summary>Pide tus vacaciones y revisa tus solicitudes.</summary>
+	<description>Escribe tu solicitud, elige el día y guárdala. ¿Te falta algo? Pregúntale a tu jefatura.</description>
+</info>
