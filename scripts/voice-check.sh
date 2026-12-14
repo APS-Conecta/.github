@@ -6,9 +6,15 @@
 # It reads every file under the paths it is given, the paths that hold text a person reads, and reports
 # file:line for
 #
-#   a formal imperative opening a sentence: one of IMPERATIVES below, recursos-humanos' «usted» rule (the USTED
-#   list of tests/unit/StringsTest.php at 604b40c), at the start of a line or after . ! ? ¿ ¡ « " ' > or ` and
-#   any white space, line breaks included;
+#   a formal imperative, one of IMPERATIVES below (recursos-humanos' «usted» rule, the USTED list of
+#   tests/unit/StringsTest.php at 604b40c, and the forms APS-Conecta/farmacia#136 and APS-Conecta/estadistica#161
+#   list), opening a sentence: at the start of a line or after . ! ? ¿ ¡ « " ' > or ` and any white space, line
+#   breaks included, or inside one, in any case: after , ; or :, or after y, e or o unless a que or cuando at most
+#   200 characters before it, with none of , ; : . ! ? ¿ ¡ between, makes it a subjunctive; never as a code name,
+#   followed by : or =;
+#   one of IMPERATIVES or NOUN_FORMS (forms that are nouns too, «el cierre») with an attached pronoun, anywhere,
+#   in any case, accents aside: a «tú» imperative ends -a (-ar verbs) or -e (-er/-ir) before the pronoun, the
+#   «usted» form the other vowel («Ciérrelo», «Escríbalo»; in «tú» «Ciérralo», «Escríbelo»);
 #   the word «usted», in any case.
 #
 # «Escriba Virtual», the «IA» section of that name (ia's CONTEXT.md), is a name, not an imperative, also where a
@@ -26,7 +32,9 @@ SELF_DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$SELF_DIR/.."
 
 IMPERATIVES="Escriba Elija Revise Ingrese Seleccione Intente Recargue Avise Vuelva Agregue Cambie Descargue Suba
-Guarde Confirme Pida Haga Pulse Presione Espere Verifique Asegúrese Indique Contacte Introduzca Inténtelo"
+Guarde Confirme Pida Haga Pulse Presione Espere Verifique Asegúrese Indique Contacte Introduzca Inténtelo
+Declare Quite Reclasifique Restaure Corrija Ponga Deje Cargue"
+NOUN_FORMS="Cierre"
 
 die() { echo "voice-check: $*" >&2; exit 1; }
 
@@ -44,13 +52,20 @@ check_paths() {
 
   # Each file is read whole, so a sentence opener and its verb may sit on two lines; a report names the verb's
   # line.
-  IMPERATIVES="$IMPERATIVES" perl -e '
+  IMPERATIVES="$IMPERATIVES" NOUN_FORMS="$NOUN_FORMS" perl -e '
     use strict; use warnings; use utf8;
     binmode STDOUT, ":encoding(UTF-8)"; binmode STDERR, ":encoding(UTF-8)";
     utf8::decode(my $list = $ENV{IMPERATIVES});
+    utf8::decode(my $nouns = $ENV{NOUN_FORMS});
     my $verbs = join "|", split " ", $list;
+    my %acute = (a => "á", e => "é", i => "í", o => "ó", u => "ú");
+    my %vowel = map { ($_, "[$_$acute{$_}]", $acute{$_}, "[$_$acute{$_}]") } keys %acute;
+    my $stems = join "|", map { lc($_) =~ s{(.)}{$vowel{$1} // $1}ger } split " ", "$list $nouns";
     my $name = qr{(?<=Escriba)[\s*#/]+Virtual\b};
-    my $usted = qr{(?:^|[.!?¿¡«"\x27>`])\s*\K(?:$verbs)\b(?!$name)|(?i:(?<!«)\busted\b|\busted\b(?!»))}m;
+    my ($ends, $parts) = (q{.!?¿¡}, q{,;:});
+    my $inside = qr{(?:[$parts]|(?<!\b(?:[Qq]ue|[Cc]uando)\b[^$parts$ends]{0,200})\b[yeo])\s+};
+    my $attached = qr{\b(?i:$stems)(?:me|nos|se|les?|los?|las?)+\b};
+    my $usted = qr{(?:^|[$ends«"\x27>`])\s*\K(?:$verbs)\b(?!$name)|$inside\K(?i:$verbs)\b(?!$name|\s*[:=])|$attached|(?i:(?<!«)\busted\b|\busted\b(?!»))}m;
     my ($read, $found) = (0, 0);
     for my $file (@ARGV) {
       open my $in, "<:raw", $file or die "voice-check: cannot read $file: $!\n";
@@ -102,11 +117,14 @@ self_test() {
     fi
   }
 
+  # want_report PATH:LINE FORM — adds the report of FORM at PATH:LINE to want, one report a line
+  want_report() { want+="${want:+$'\n'}$1: «$2» $tu"; }
+
   # The advice that ends each report.
   local tu="speaks as «usted», write it in «tú»" d want verb line
 
   d="$(fixture good)"
-  must_pass "texts in «tú», «Escriba Virtual» on one line or two, «usted» named between « and », ustedes, a plural imperative, a verb inside a word or mid-sentence" "$d" .
+  must_pass "texts in «tú», with a pronoun and inside a sentence too, «Escriba Virtual» on one line or two and inside a sentence, «usted» named between « and », ustedes, a plural imperative, a verb inside a word or after que, a verb que or cuando coordinates, a code name before : or =, «Cierre» as a noun" "$d" .
 
   # The independent source: the USTED list of recursos-humanos' tests/unit/StringsTest.php at 604b40c, as written there.
   d="$(fixture each-imperative)"
@@ -115,7 +133,7 @@ self_test() {
     Guarde Confirme Pida Haga Pulse Presione Espere Verifique Asegúrese Indique Contacte Introduzca Inténtelo; do
     line=$((line + 1))
     printf '%s esto.\n' "$verb" >> "$d/src/each.txt"
-    want+="${want:+$'\n'}src/each.txt:$line: «$verb» $tu"
+    want_report "src/each.txt:$line" "$verb"
   done
   must_report "each imperative of recursos-humanos' USTED list, opening a line" "$d" "$want" .
 
@@ -138,8 +156,31 @@ self_test() {
       "src/Openers.vue:9: «Pida» $tu")" .
 
   d="$(fixture not-openers)"
-  printf 'Pide que escriba el informe, y Pulse no abre una oración: Elija tampoco, ni (Revise ni *Guarde.\n' > "$d/src/mid.txt"
-  must_pass "a verb in lower case, or after a word, a comma, a colon, ( or *" "$d" .
+  printf 'Pide que escriba el informe; la tecla Pulse no abre, ni (Revise ni *Guarde.\n' > "$d/src/mid.txt"
+  must_pass "a verb after a word other than y, e or o, or after ( or *" "$d" .
+
+  # The «usted» forms the «tú» lanes listed (APS-Conecta/farmacia#136, APS-Conecta/estadistica#161), then the other
+  # pronouns, each beside its «tú» form: -e against -a before the pronoun for -ar verbs, -a against -e for -er/-ir.
+  d="$(fixture pronoun)"
+  want="" line=0
+  local pair usted informal hit
+  for pair in Ciérrelo:Ciérralo Declárela:Declárala Reclasifíquelos:Reclasifícalos Quítelo:Quítalo Restáurelo:Restáuralo \
+    Corríjala:Corrígela Póngale:Ponle Escríbalo:Escríbelo Elíjala:Elígela Pídale:Pídele Avísenos:Avísanos \
+    Confírmeme:Confírmame Guárdelas:Guárdalas Pídales:Pídeles Escríbaselo:Escríbeselo; do
+    line=$((line + 1)) usted="${pair%:*}" informal="${pair#*:}"
+    printf '%s hoy. Si sobra, luego %s. %s hoy; luego %s.\n' "$usted" "${usted,}" "$informal" "${informal,}" >> "$d/src/pronoun.txt"
+    want_report "src/pronoun.txt:$line" "$usted"; want_report "src/pronoun.txt:$line" "${usted,}"
+  done
+  must_report "a «usted» form with an attached pronoun, opening a sentence and inside one; its «tú» form is not" "$d" "$want" .
+
+  d="$(fixture inside)"
+  printf 'Si falla, avise; pulse «Guardar»: escriba su nombre y agregue una fila, o Revise e intente.\nQuite la fila y deje la otra: corrija el dato, declare la categoría; reclasifique, restaure o ponga una.\nPide que funcione, y cargue otra.\nque %s y avise\nque %s y avise\n' \
+    "$(printf '%0198d' 0)" "$(printf '%0199d' 0)" > "$d/src/inside.txt"
+  want=""
+  for hit in 1:avise 1:pulse 1:escriba 1:agregue 1:Revise 1:intente 2:Quite 2:deje 2:corrija 2:declare 2:reclasifique 2:restaure 2:ponga 3:cargue 5:avise; do
+    want_report "src/inside.txt:${hit%:*}" "${hit#*:}"
+  done
+  must_report "inside a sentence in any case: after , ; : y e o, and after y once a comma or 200 characters part it from que" "$d" "$want" .
 
   d="$(fixture usted)"
   printf 'Gracias a usted.\nUsted puede entrar; USTED también.\n«Usted puede» es una cita, «usted» el registro, usted» y «usted otras.\n' > "$d/docs/usted.md"
