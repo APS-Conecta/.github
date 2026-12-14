@@ -173,7 +173,7 @@ check() {
 # sync_repo DRY_RUN REPO — render into a fresh clone of REPO and open one draft PR when a file changed;
 # DRY_RUN (--dry-run or empty) lists the changes instead
 sync_repo() {
-  local dry="$1" repo="$2" commit vis dir branch changes title url
+  local dry="$1" repo="$2" commit short vis dir branch changes title url
   is_target "$repo"
   commit="$(source_commit HEAD)"
   if [ -z "$dry" ]; then
@@ -193,8 +193,9 @@ sync_repo() {
     echo "$repo: up to date at $commit"
     return
   fi
-  branch="chore/agent-rules-${commit:0:7}"
-  title="chore: render the shared agent rules at $SOURCE_REPO@${commit:0:7}"
+  short="${commit:0:7}"
+  branch="chore/agent-rules-$short"
+  title="chore: render the shared agent rules at $SOURCE_REPO@$short"
   if ghgit -C "$dir" ls-remote --exit-code --heads origin "$branch" >/dev/null; then
     echo "$repo: $branch is already pushed"
     return
@@ -310,6 +311,9 @@ GH
   # tracker REPO VISIBILITY — the issue tracker's line that names the repo and its visibility
   tracker() { echo "Issues and specs for this repo live as GitHub issues on **\`APS-Conecta/$1\`** ($2). Use the \`gh\` CLI for all operations."; }
 
+  # pr_count — the number of PRs the gh stand-in has opened
+  pr_count() { wc -l < "$work/gh.log"; }
+
   # publish NAME — the tree under seed/NAME becomes main of the fixture target NAME, committed by Main Author
   publish() {
     local s="$work/seed/$1"
@@ -420,7 +424,7 @@ GH
   must_pass "a dry run" run sync --dry-run Databases
   says "a dry run lists the files it would write" "Databases: would change A .github/workflows/aps-agent-rules.yml, A AGENTS.md, A docs/agents/domain.md, A docs/agents/issue-tracker.md, A docs/agents/triage-labels.md"
   same "a dry run pushes no branch" "$(git -C "$work/remote/Databases.git" for-each-ref --format='%(refname)' refs/heads)" refs/heads/main
-  same "a dry run opens no PR" "$(wc -l < "$work/gh.log")" 0
+  same "a dry run opens no PR" "$(pr_count)" 0
   local branch="chore/agent-rules-${b:0:7}" t
   for t in Databases ia totem; do
     must_pass "sync $t" run sync "$t"
@@ -445,7 +449,7 @@ GH
     "Main Author <main@example.invalid>"
   must_pass "a second sync" run sync ia
   says "a second sync opens nothing" "ia: $branch is already pushed"
-  same "a second sync opens no PR" "$(wc -l < "$work/gh.log")" 3
+  same "a second sync opens no PR" "$(pr_count)" 3
   git -C "$work/remote/totem.git" update-ref refs/heads/main "refs/heads/$branch"
   must_pass "sync after the PR merged" run sync totem
   says "sync after the PR merged changes nothing" "totem: up to date at $b"
@@ -470,20 +474,22 @@ GH
   must_fail "a pushing sync from a HEAD ahead of main" "are not main's: sync from an up-to-date main" run sync totem
   must_pass "a dry run from a HEAD ahead of main" run sync --dry-run totem
   says "a dry run from a HEAD ahead of main" "totem: would change M .github/workflows/aps-agent-rules.yml, M AGENTS.md"
-  same "a refused or dry sync opens no PR" "$(wc -l < "$work/gh.log")" 3
+  same "a refused or dry sync opens no PR" "$(pr_count)" 3
 
   # --all runs every target and goes on past those the fixture remote lacks
+  # RESULT_LINE — a target's result line, as report or sync prints it
+  local RESULT_LINE='^[^ ]+: (failed|behind|no marker|up to date|would change|[^ ]+ is already pushed)'
   must_fail "report --all" "gestion-aio: failed" run report --all
   says "report --all reports each target" "totem: behind, marker $b, main $c"
   says "report --all goes on to the last target" "totem: behind"
-  same "report --all reports every target once" "$(grep -c -E '^[^ ]+: (failed|behind|no marker|up to date)' <<<"$out")" "${#TARGETS[@]}"
+  same "report --all reports every target once" "$(grep -c -E "$RESULT_LINE" <<<"$out")" "${#TARGETS[@]}"
   must_fail "sync --dry-run --all" "side_menu: failed" run sync --dry-run --all
   says "sync --dry-run --all renders each fixture target" "totem: would change M .github/workflows/aps-agent-rules.yml, M AGENTS.md"
-  same "sync --dry-run --all reports every target once" "$(grep -c -E '^[^ ]+: (failed|would change|up to date|[^ ]+ is already pushed)' <<<"$out")" "${#TARGETS[@]}"
-  same "sync --dry-run --all opens no PR" "$(wc -l < "$work/gh.log")" 3
+  same "sync --dry-run --all reports every target once" "$(grep -c -E "$RESULT_LINE" <<<"$out")" "${#TARGETS[@]}"
+  same "sync --dry-run --all opens no PR" "$(pr_count)" 3
   for t in "${TARGETS[@]}"; do [ -d "$work/remote/$t.git" ] || publish "$t"; done
   must_pass "report --all with every target present" run report --all
-  same "report --all with every target present reports each once" "$(grep -c -E '^[^ ]+: (behind|no marker|up to date)' <<<"$out")" "${#TARGETS[@]}"
+  same "report --all with every target present reports each once" "$(grep -c -E "$RESULT_LINE" <<<"$out")" "${#TARGETS[@]}"
 
   [ "$failures" -eq 0 ] || die "self-test failed"
   echo "agent-rules: self-test ok"
