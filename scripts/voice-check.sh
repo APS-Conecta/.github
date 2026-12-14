@@ -106,7 +106,7 @@ self_test() {
   local tu="speaks as «usted», write it in «tú»" d want verb line
 
   d="$(fixture good)"
-  must_pass "texts in «tú», «Escriba Virtual» on one line or two, «usted» named between « and », ustedes, a plural imperative, a verb inside a word or mid-sentence" "$d" .
+  must_pass "texts in «tú», with a pronoun and inside a sentence too, «Escriba Virtual» on one line or two and inside a sentence, «usted» named between « and », ustedes, a plural imperative, a verb inside a word or after que, a verb que or cuando coordinates, a code name before : or =, «Cierre» as a noun" "$d" .
 
   # The independent source: the USTED list of recursos-humanos' tests/unit/StringsTest.php at 604b40c, as written there.
   d="$(fixture each-imperative)"
@@ -138,8 +138,31 @@ self_test() {
       "src/Openers.vue:9: «Pida» $tu")" .
 
   d="$(fixture not-openers)"
-  printf 'Pide que escriba el informe, y Pulse no abre una oración: Elija tampoco, ni (Revise ni *Guarde.\n' > "$d/src/mid.txt"
-  must_pass "a verb in lower case, or after a word, a comma, a colon, ( or *" "$d" .
+  printf 'Pide que escriba el informe; la tecla Pulse no abre, ni (Revise ni *Guarde.\n' > "$d/src/mid.txt"
+  must_pass "a verb after a word other than y, e or o, or after ( or *" "$d" .
+
+  # The «usted» forms the «tú» lanes listed (APS-Conecta/farmacia#136, APS-Conecta/estadistica#161), then the other
+  # pronouns, each beside its «tú» form: -e against -a before the pronoun for -ar verbs, -a against -e for -er/-ir.
+  d="$(fixture pronoun)"
+  want="" line=0
+  local pair usted informal hit
+  for pair in Ciérrelo:Ciérralo Declárela:Declárala Reclasifíquelos:Reclasifícalos Quítelo:Quítalo Restáurelo:Restáuralo \
+    Corríjala:Corrígela Póngale:Ponle Escríbalo:Escríbelo Elíjala:Elígela Pídale:Pídele Avísenos:Avísanos \
+    Confírmeme:Confírmame Guárdelas:Guárdalas Pídales:Pídeles Escríbaselo:Escríbeselo; do
+    line=$((line + 1)) usted="${pair%:*}" informal="${pair#*:}"
+    printf '%s hoy. Si sobra, luego %s. %s hoy; luego %s.\n' "$usted" "${usted,}" "$informal" "${informal,}" >> "$d/src/pronoun.txt"
+    want+="${want:+$'\n'}src/pronoun.txt:$line: «$usted» $tu"$'\n'"src/pronoun.txt:$line: «${usted,}» $tu"
+  done
+  must_report "a «usted» form with an attached pronoun, opening a sentence and inside one; its «tú» form is not" "$d" "$want" .
+
+  d="$(fixture inside)"
+  printf 'Si falla, avise; pulse «Guardar»: escriba su nombre y agregue una fila, o Revise e intente.\nQuite la fila y deje la otra: corrija el dato, declare la categoría; reclasifique, restaure o ponga una.\nPide que funcione, y cargue otra.\nque %s y avise\nque %s y avise\n' \
+    "$(printf '%0198d' 0)" "$(printf '%0199d' 0)" > "$d/src/inside.txt"
+  want=""
+  for hit in 1:avise 1:pulse 1:escriba 1:agregue 1:Revise 1:intente 2:Quite 2:deje 2:corrija 2:declare 2:reclasifique 2:restaure 2:ponga 3:cargue 5:avise; do
+    want+="${want:+$'\n'}src/inside.txt:${hit%:*}: «${hit#*:}» $tu"
+  done
+  must_report "inside a sentence in any case: after , ; : y e o, and after y once a comma or 200 characters part it from que" "$d" "$want" .
 
   d="$(fixture usted)"
   printf 'Gracias a usted.\nUsted puede entrar; USTED también.\n«Usted puede» es una cita, «usted» el registro, usted» y «usted otras.\n' > "$d/docs/usted.md"
