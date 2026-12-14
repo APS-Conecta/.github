@@ -1,0 +1,58 @@
+# SPDX-FileCopyrightText: 2026 APS Conecta
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The shared voice check. A repo's CI calls it, pinned by commit SHA, so the text a person reads speaks in «tú»:
+#
+#   on:
+#     pull_request:
+#     push:
+#       branches: [main]
+#   jobs:
+#     voice:
+#       uses: APS-Conecta/.github/.github/workflows/voice-check.yml@<commit sha> # <date>
+#       permissions:
+#         contents: read
+#       with:
+#         paths: appinfo/info.xml lib src templates # the files and folders that hold text a person reads
+#
+# It runs scripts/voice-check.sh on the caller's checkout over those paths and fails with file:line for each
+# «usted» form. The script's header says what it reads, skips and reports. The pin must name a commit on this
+# repo's default branch.
+name: Voice check
+
+on:
+  workflow_call:
+    inputs:
+      paths:
+        description: The files and directories that hold text a person reads, relative to the repo root, separated by white space.
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  check:
+    name: Voice check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: repo
+          persist-credentials: false
+      - name: Check out the voice check at this workflow's own commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: tools
+          persist-credentials: false
+      - name: Check the voice
+        working-directory: repo
+        env:
+          VOICE_PATHS: ${{ inputs.paths }}
+        run: |
+          read -r -d '' -a paths <<<"$VOICE_PATHS" || true
+          bash ../tools/scripts/voice-check.sh "${paths[@]}"

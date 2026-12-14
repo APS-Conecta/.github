@@ -1,0 +1,161 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 APS Conecta
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The shared voice check (spec APS-Conecta/.github#30, «Voice check»): a text a person reads speaks in «tú».
+# It reads every file under the paths it is given, the paths that hold text a person reads, and reports
+# file:line for
+#
+#   a formal imperative opening a sentence: one of IMPERATIVES below, recursos-humanos' «usted» rule (the USTED
+#   list of tests/unit/StringsTest.php at 604b40c), at the start of a line or after . ! ? ¿ ¡ « " ' > or ` and
+#   any white space, line breaks included;
+#   the word «usted», in any case.
+#
+# «Escriba Virtual», the «IA» section of that name (ia's CONTEXT.md), is a name, not an imperative, also where a
+# line break and a comment's *, # or / sit between its two words. «usted» between « and » names the register
+# and is not read as one; ustedes, the plural «tú» shares in es-CL, is another word.
+# It skips vendored folders (node_modules, vendor and Vendor) and .git, and a binary file (one that holds a NUL
+# byte); it reads nothing outside the paths. It fails when no path is given, a path does not exist or the paths
+# hold no text file, so a wrong path can't pass on nothing.
+#
+#   voice-check.sh PATH...      check each PATH, a file or a directory; paths are reported as given
+#   voice-check.sh --self-test  fixture trees that must pass and must fail
+set -euo pipefail
+
+SELF_DIR="$(cd "$(dirname "$0")" && pwd)"
+ROOT="$SELF_DIR/.."
+
+die() { echo "voice-check: $*" >&2; exit 1; }
+
+# check_paths PATH... — the rule, over the files under PATH... Prints file:line for every «usted» form and
+# returns 1; returns 1 too, with a line on stderr, when no path is given, a path does not exist or it read no
+# text file.
+check_paths() {
+  :
+}
+
+self_test() {
+  local failures=0
+  work="$(mktemp -d)"
+  trap 'rm -rf "$work"' EXIT
+
+  # fixture NAME — a copy of tests/voice-fixture, a tree in «tú» that passes the rule
+  fixture() {
+    cp -r "$ROOT/tests/voice-fixture" "$work/$1"
+    echo "$work/$1"
+  }
+
+  # must_pass NAME DIR PATH... — checking PATH... inside DIR must pass with no output
+  must_pass() {
+    local name="$1" dir="$2" out
+    shift 2
+    if ! out="$(cd "$dir" && check_paths "$@" 2>&1)" || [ -n "$out" ]; then
+      printf 'self-test: %s should pass, reported:\n%s\n' "$name" "$out"; failures=1
+    fi
+  }
+
+  # must_report NAME DIR LINES PATH... — checking PATH... inside DIR must fail with exactly LINES, one report a
+  # line
+  must_report() {
+    local name="$1" dir="$2" want="$3" out
+    shift 3
+    if out="$(cd "$dir" && check_paths "$@" 2>&1)"; then
+      printf 'self-test: %s should fail, passed with:\n%s\n' "$name" "$out"; failures=1
+    elif [ "$out" != "$want" ]; then
+      printf 'self-test: %s reported:\n%s\ninstead of:\n%s\n' "$name" "$out" "$want"; failures=1
+    fi
+  }
+
+  # The advice that ends each report.
+  local tu="speaks as «usted», write it in «tú»" d want verb line
+
+  d="$(fixture good)"
+  must_pass "texts in «tú», «Escriba Virtual» on one line or two, «usted» named between « and », ustedes, a plural imperative, a verb inside a word or mid-sentence" "$d" .
+
+  # The independent source: the USTED list of recursos-humanos' tests/unit/StringsTest.php at 604b40c, as written there.
+  d="$(fixture each-imperative)"
+  want="" line=0
+  for verb in Escriba Elija Revise Ingrese Seleccione Intente Recargue Avise Vuelva Agregue Cambie Descargue Suba \
+    Guarde Confirme Pida Haga Pulse Presione Espere Verifique Asegúrese Indique Contacte Introduzca Inténtelo; do
+    line=$((line + 1))
+    printf '%s esto.\n' "$verb" >> "$d/src/each.txt"
+    want+="${want:+$'\n'}src/each.txt:$line: «$verb» $tu"
+  done
+  must_report "each imperative of recursos-humanos' USTED list, opening a line" "$d" "$want" .
+
+  d="$(fixture openers)"
+  printf 'Hola. Escriba aquí. Listo!Elija\n¿Revise? ¡Ingrese! «Seleccione» "Intente" \047Recargue\047\n<p>Avise</p> \140Vuelva\140\n\t\tAgregue la fila.\nFin.\r\n  Cambie\n<b>\n\tDescargue</b>\nBien.\302\240Pida otra.\n' > "$d/src/Openers.vue"
+  must_report "after each sentence opener, any white space (a no-break space, a line break, CRLF) and at the start of a line" "$d" \
+    "$(printf '%s\n' \
+      "src/Openers.vue:1: «Escriba» $tu" \
+      "src/Openers.vue:1: «Elija» $tu" \
+      "src/Openers.vue:2: «Revise» $tu" \
+      "src/Openers.vue:2: «Ingrese» $tu" \
+      "src/Openers.vue:2: «Seleccione» $tu" \
+      "src/Openers.vue:2: «Intente» $tu" \
+      "src/Openers.vue:2: «Recargue» $tu" \
+      "src/Openers.vue:3: «Avise» $tu" \
+      "src/Openers.vue:3: «Vuelva» $tu" \
+      "src/Openers.vue:4: «Agregue» $tu" \
+      "src/Openers.vue:6: «Cambie» $tu" \
+      "src/Openers.vue:8: «Descargue» $tu" \
+      "src/Openers.vue:9: «Pida» $tu")" .
+
+  d="$(fixture not-openers)"
+  printf 'Pide que escriba el informe, y Pulse no abre una oración: Elija tampoco, ni (Revise ni *Guarde.\n' > "$d/src/mid.txt"
+  must_pass "a verb in lower case, or after a word, a comma, a colon, ( or *" "$d" .
+
+  d="$(fixture usted)"
+  printf 'Gracias a usted.\nUsted puede entrar; USTED también.\n«Usted puede» es una cita, «usted» el registro, usted» y «usted otras.\n' > "$d/docs/usted.md"
+  must_report "the word «usted» in any case, unless it stands alone between « and »" "$d" \
+    "$(printf '%s\n' \
+      "docs/usted.md:1: «usted» $tu" \
+      "docs/usted.md:2: «Usted» $tu" \
+      "docs/usted.md:2: «USTED» $tu" \
+      "docs/usted.md:3: «Usted» $tu" \
+      "docs/usted.md:3: «usted» $tu" \
+      "docs/usted.md:3: «usted» $tu")" .
+
+  d="$(fixture name)"
+  printf '«Escriba Virtual» graba. «Escriba su nombre».\n# «Escriba\n# Virtual»\n// «Escriba\n// Virtual»\n«Escriba\n\nsu nombre»\n' > "$d/src/name.txt"
+  must_report "«Escriba Virtual» is a name, across a line break and a comment's # or //; Escriba before any other word is not" "$d" \
+    "$(printf '%s\n' \
+      "src/name.txt:1: «Escriba» $tu" \
+      "src/name.txt:6: «Escriba» $tu")" .
+
+  d="$(fixture binary)"
+  printf 'PNG\0usted\n' > "$d/src/logo.png"
+  printf 'Usted\n' > "$d/src/beside.txt"
+  must_report "a binary file is not read; the text beside it is" "$d" "src/beside.txt:1: «Usted» $tu" .
+
+  d="$(fixture skipped)"
+  local skip
+  for skip in .git node_modules vendor lib/Vendor; do
+    mkdir -p "$d/$skip/deep"
+    printf 'Escriba usted.\n' > "$d/$skip/deep/x.md"
+  done
+  printf 'Escriba usted.\n' > "$d/lib/own.md"
+  must_report "vendored folders and .git are not read; a file beside lib/Vendor is" "$d" \
+    "$(printf '%s\n' "lib/own.md:1: «Escriba» $tu" "lib/own.md:1: «usted» $tu")" .
+
+  d="$(fixture paths)"
+  mkdir -p "$d/legacy"; printf 'Elija una.\n' > "$d/legacy/old.md"
+  must_pass "only the paths are read: a file outside them is not" "$d" src docs appinfo/info.xml
+  must_report "a directory path, reported as given" "$d" "legacy/old.md:1: «Elija» $tu" ./legacy
+  must_report "a file path" "$d" "legacy/old.md:1: «Elija» $tu" src legacy/old.md
+
+  d="$work/empty"; mkdir -p "$d"; : > "$d/empty.md"
+  must_pass "an empty file" "$d" empty.md
+  printf '\0' > "$d/blob.bin"
+  must_report "no text file" "$d" "voice-check: no text file under the paths: nothing was checked" blob.bin
+  must_report "a path that does not exist" "$d" "voice-check: nope does not exist" empty.md nope
+  must_report "no path" "$d" "voice-check: no path given"
+
+  [ "$failures" -eq 0 ] || die "self-test failed"
+  echo "voice-check: self-test ok"
+}
+
+case "${1:-}" in
+  --self-test) self_test ;;
+  *) check_paths "$@" || die "a text a person reads must speak in «tú»" ;;
+esac

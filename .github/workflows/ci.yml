@@ -23,11 +23,12 @@ jobs:
         run: |
           sudo apt-get update -qq && sudo apt-get install -y signify-openbsd
           command -v signify >/dev/null || sudo ln -sf "$(command -v signify-openbsd)" /usr/local/bin/signify
-      - run: shellcheck scripts/pack-app.sh scripts/community-check.sh scripts/style-check.sh scripts/agent-rules.sh
+      - run: shellcheck scripts/pack-app.sh scripts/community-check.sh scripts/style-check.sh scripts/agent-rules.sh scripts/voice-check.sh
       - run: bash scripts/pack-app.sh --self-test
       - run: bash scripts/community-check.sh --self-test
       - run: bash scripts/style-check.sh --self-test
       - run: bash scripts/agent-rules.sh --self-test
+      - run: bash scripts/voice-check.sh --self-test
 
   lint:
     name: actionlint and zizmor
@@ -71,3 +72,13 @@ jobs:
     uses: ./.github/workflows/agent-rules.yml # zizmor: ignore[self-repository]
     permissions:
       contents: read
+
+  voice-fixture:
+    name: Voice check fixture caller
+    uses: ./.github/workflows/voice-check.yml # zizmor: ignore[self-repository]
+    permissions:
+      contents: read
+    with:
+      paths: |
+        tests/voice-fixture/appinfo/info.xml tests/voice-fixture/lib
+        tests/voice-fixture/src tests/voice-fixture/docs
