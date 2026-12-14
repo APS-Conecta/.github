@@ -18,7 +18,7 @@
 # byte); it reads nothing outside the paths. It fails when no path is given, a path does not exist or the paths
 # hold no text file, so a wrong path can't pass on nothing.
 #
-#   voice-check.sh PATH...      check each PATH, a file or a directory; paths are reported as given
+#   voice-check.sh PATH...      check each PATH, a file or a directory; paths are reported as given, without a leading ./
 #   voice-check.sh --self-test  fixture trees that must pass and must fail
 set -euo pipefail
 
@@ -177,7 +177,7 @@ self_test() {
   d="$(fixture paths)"
   mkdir -p "$d/legacy"; printf 'Elija una.\n' > "$d/legacy/old.md"
   must_pass "only the paths are read: a file outside them is not" "$d" src docs appinfo/info.xml
-  must_report "a directory path, reported as given" "$d" "legacy/old.md:1: «Elija» $tu" ./legacy
+  must_report "a directory path, reported without its leading ./" "$d" "legacy/old.md:1: «Elija» $tu" ./legacy
   must_report "a file path" "$d" "legacy/old.md:1: «Elija» $tu" src legacy/old.md
 
   d="$work/empty"; mkdir -p "$d"; : > "$d/empty.md"
