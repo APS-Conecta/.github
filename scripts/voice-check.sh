@@ -25,13 +25,49 @@ set -euo pipefail
 SELF_DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$SELF_DIR/.."
 
+IMPERATIVES="Escriba Elija Revise Ingrese Seleccione Intente Recargue Avise Vuelva Agregue Cambie Descargue Suba
+Guarde Confirme Pida Haga Pulse Presione Espere Verifique Asegúrese Indique Contacte Introduzca Inténtelo"
+
 die() { echo "voice-check: $*" >&2; exit 1; }
 
 # check_paths PATH... — the rule, over the files under PATH... Prints file:line for every «usted» form and
 # returns 1; returns 1 too, with a line on stderr, when no path is given, a path does not exist or it read no
 # text file.
 check_paths() {
-  :
+  local files=() path
+  [ "$#" -gt 0 ] || { echo "voice-check: no path given" >&2; return 1; }
+  for path in "$@"; do
+    [ -e "$path" ] || { echo "voice-check: $path does not exist" >&2; return 1; }
+  done
+  mapfile -d '' files < <(find "$@" -type d \( -name .git -o -name node_modules -o -name vendor -o -name Vendor \) \
+    -prune -o -type f -print0 | sort -z)
+
+  # Each file is read whole, so a sentence opener and its verb may sit on two lines; a report names the verb's
+  # line.
+  IMPERATIVES="$IMPERATIVES" perl -e '
+    use strict; use warnings; use utf8;
+    binmode STDOUT, ":encoding(UTF-8)"; binmode STDERR, ":encoding(UTF-8)";
+    utf8::decode(my $list = $ENV{IMPERATIVES});
+    my $verbs = join "|", split " ", $list;
+    my $name = qr{(?<=Escriba)[\s*#/]+Virtual\b};
+    my $usted = qr{(?:^|[.!?¿¡«"\x27>`])\s*\K(?:$verbs)\b(?!$name)|(?i:(?<!«)\busted\b|\busted\b(?!»))}m;
+    my ($read, $found) = (0, 0);
+    for my $file (@ARGV) {
+      open my $in, "<:raw", $file or die "voice-check: cannot read $file: $!\n";
+      my $text = do { local $/; <$in> };
+      next if $text =~ /\0/;
+      $read++;
+      utf8::decode($text);
+      (my $shown = $file) =~ s{^\./}{};
+      utf8::decode($shown);
+      while ($text =~ /$usted/g) {
+        printf "%s:%d: «%s» speaks as «usted», write it in «tú»\n", $shown, 1 + (substr($text, 0, $-[0]) =~ tr/\n//), $&;
+        $found = 1;
+      }
+    }
+    print STDERR "voice-check: no text file under the paths: nothing was checked\n" unless $read;
+    exit($found || !$read ? 1 : 0);
+  ' -- "${files[@]}"
 }
 
 self_test() {
