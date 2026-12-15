@@ -137,7 +137,7 @@ self_test() {
   local tu="speaks as «usted», write it in «tú»" d want verb line
 
   d="$(fixture good)"
-  must_pass "texts in «tú», with a pronoun and inside a sentence too, «Escriba Virtual» on one line or two and inside a sentence, «usted» named between « and », ustedes, a plural imperative, a verb inside a word or after que, a verb que or cuando coordinates, a code name before : or =, «Cierre» as a noun, the «tú» forms of the forms totem#180 and territorio#299 rewrote, English «complete» and «retire» inside a sentence and retire() after a comma" "$d" .
+  must_pass "texts in «tú», with a pronoun and inside a sentence too, «Escriba Virtual» on one line or two and inside a sentence, «usted» named between « and », ustedes, a plural imperative, a verb inside a word or after que, a verb que or cuando coordinates, a code name before : or =, «Cierre» as a noun, the «tú» forms of the forms APS-Conecta/totem#180 and APS-Conecta/territorio#299 rewrote, English «complete» and «retire» inside a sentence and retire() after a comma" "$d" .
 
   # The independent source: the USTED list of recursos-humanos' tests/unit/StringsTest.php at 604b40c, as written there.
   d="$(fixture each-imperative)"
@@ -209,7 +209,7 @@ self_test() {
     > "$d/src/forms.txt"
   want_hits src/forms.txt 1:Diríjase 2:Acérquese 2:Retire 3:Toque 4:Mire 4:escuche 5:Complete 6:Finalice 6:marque \
     7:Actualice 8:compruebe 9:conviértalo 10:Dirija 10:acerque 10:convierta
-  must_report "the forms totem#180 and territorio#299 rewrote: bare, with a pronoun, and after —; the bare forms of Diríjase, Acérquese and conviértalo" "$d" "$want" .
+  must_report "the forms APS-Conecta/totem#180 and APS-Conecta/territorio#299 rewrote: bare, with a pronoun, and after —; the bare forms of Diríjase, Acérquese and conviértalo" "$d" "$want" .
 
   d="$(fixture usted)"
   printf 'Gracias a usted.\nUsted puede entrar; USTED también.\n«Usted puede» es una cita, «usted» el registro, usted» y «usted otras.\n' > "$d/docs/usted.md"
