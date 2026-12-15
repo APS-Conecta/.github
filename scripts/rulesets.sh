@@ -11,8 +11,13 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 
 die() { echo "rulesets: $*" >&2; exit 1; }
 
-# render — rulesets/aps-agent-rules.json
-render() { jq . "$ROOT/rulesets/aps-agent-rules.json"; }
+# render — rulesets/aps-agent-rules.json, the TARGETS of scripts/agent-rules.sh as its repository list
+render() {
+  local TARGETS=()
+  eval "$(awk '/^TARGETS=\(/ { f = 1 } f { print } f && /\)$/ { exit }' "$ROOT/scripts/agent-rules.sh")"
+  [ "${#TARGETS[@]}" -gt 0 ] || die "scripts/agent-rules.sh defines no TARGETS"
+  jq --args '.conditions.repository_name.include = $ARGS.positional' "${TARGETS[@]}" < "$ROOT/rulesets/aps-agent-rules.json"
+}
 
 self_test() {
   local want got
