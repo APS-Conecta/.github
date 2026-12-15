@@ -27,5 +27,6 @@ These shared rules are written once in APS-Conecta/.github. The rules of this re
 - The block above, `docs/agents/` and `.github/workflows/aps-agent-rules.yml` are generated from `agents/` by
   `scripts/agent-rules.sh`, whose header says how to render, check, sync and report them.
 - All five canonical triage labels exist on the repo.
+- `rulesets/` holds the org rulesets; the header of `scripts/rulesets.sh` says how to render and apply them.
 - Single-context: `CONTEXT.md` for the vocabulary and `docs/adr/` for the decisions, both created lazily as terms and
   decisions get resolved.

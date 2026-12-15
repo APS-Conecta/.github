@@ -1,0 +1,27 @@
+{
+  "name": "aps-voice-check",
+  "target": "branch",
+  "enforcement": "active",
+  "conditions": {
+    "ref_name": { "include": ["~DEFAULT_BRANCH"], "exclude": [] },
+    "repository_name": {
+      "include": [
+        "buscador-documental", "documentation", "estadistica", "farmacia", "files-upload-guard",
+        "gestion-aio", "ia", "recursos-humanos", "territorio", "totem"
+      ],
+      "exclude": [],
+      "protected": false
+    }
+  },
+  "rules": [
+    {
+      "type": "required_status_checks",
+      "parameters": {
+        "strict_required_status_checks_policy": false,
+        "do_not_enforce_on_create": false,
+        "required_status_checks": [{ "context": "voice / Voice check", "integration_id": 15368 }]
+      }
+    }
+  ],
+  "bypass_actors": []
+}
