@@ -9,6 +9,7 @@
 		<p>Elige Documentos, Escriba Virtual o Acciones; en la reunión: Escriba Virtual graba y Escriba Virtual resume.</p>
 		<p>Cuando tu jefatura apruebe una solicitud o confirme una anulación, aparece aquí. Se revisa cada archivo que llegue o cambie en ella.</p>
 		<p>Cierre de año: la apertura y cierre del registro.</p>
+		<p>Dirígete a ventanilla 2. Acércate a SOME. Retira tu ticket y toca aquí: con un toque suena. Mira la pantalla y escucha el aviso. Completa el formulario. Finaliza la atención o marca «No se presentó». Actualiza la pantalla. Posibles duplicados — compruébalo. Si es un .shp, conviértelo primero.</p>
 		<NcButton>Guardar</NcButton>
 	</div>
 </template>
@@ -17,5 +18,6 @@
 export default {
 	data: () => ({ hint: 'Elige tu ventanilla. Espera tu llamado.', admin: false, escriba: false }),
 	mounted() { const shown = true, pulse = Date.now(); this.$emit('shown', shown && pulse) },
+	methods: { save() {}, retire() {} },
 }
 </script>
