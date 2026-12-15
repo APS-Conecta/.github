@@ -194,6 +194,27 @@ self_test() {
     2:reclasifique 2:restaure 2:ponga 3:cargue 5:avise
   must_report "inside a sentence in any case: after , ; : y e o, and after y once a comma or 200 characters part it from que" "$d" "$want" .
 
+  # continued A B C D E — a sentence split over two literals, the first ending in a comma and the next opening
+  # with A to E: side by side; a template literal, then + and a quoted literal after the line break; PHP's . after
+  # the line break; JS's + before it; a next literal that opens with a space. The independent source: the five
+  # Provisionador refusals APS-Conecta/gestion-aio#257 rewrote (gestion-aio e90fd0a,
+  # aps/provisionador/steps/apps.py:65-66), the template literal of gestion-aio 9ce8528
+  # (aps/provisionador/www/app.js:216-217) and PHP's . of territorio 9871ba0 (lib/Service/TaxonomyService.php:553-554).
+  continued() {
+    printf 'X = (\n    "Presiona «Reintentar»; si vuelve a ocurrir, "\n    "%s a APS Conecta."\n)\n' "$1"
+    printf 'note = \140Si el marcador no está sobre el establecimiento, \140\n\t+ \047%s clic en el lugar correcto.\047\n' "$2"
+    printf 'text = \047Para verlos, \047\n\t. \047%s visible solo esa capa.\047\n' "$3"
+    printf 'NOTE = \047Si no carga, \047 +\n\t\047%s la página.\047\n' "$4"
+    printf 'Y = "Si falla,"\n" %s a soporte."\n' "$5"
+  }
+  d="$(fixture continued)"
+  continued contacte haga deje recargue avise > "$d/src/continued.txt"
+  want_hits src/continued.txt 3:contacte 6:haga 8:deje 10:recargue 12:avise
+  must_report "opening a literal continued from one that ends in a comma: side by side, or joined by + or . before or after the line break" "$d" "$want" .
+  d="$(fixture continued-tu)"
+  continued contacta haz deja recarga avisa > "$d/src/continued.txt"
+  must_pass "the «tú» forms in the same shape" "$d" .
+
   # The independent source: the lines APS-Conecta/totem#180 (totem 4e71de4) and APS-Conecta/territorio#299
   # (territorio c4f0958) rewrote to «tú» because the check did not read them; the last line holds the bare forms of
   # the verbs the source wrote with a pronoun.
