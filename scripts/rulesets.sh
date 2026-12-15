@@ -33,6 +33,7 @@ self_test() {
   printf '# TARGETS=(x y)\n' > "$work/scripts/agent-rules.sh"
   got="$(bash "$work/scripts/rulesets.sh" render 2>&1)" && die "self-test: no TARGETS rendered $got"
   [[ "$got" == *"defines no TARGETS"* ]] || die "self-test: no TARGETS failed without naming it: $got"
+  bash "$ROOT/scripts/rulesets.sh" render extra 2>/dev/null && die "self-test: render took an argument"
   echo "rulesets: self-test ok"
 }
 
