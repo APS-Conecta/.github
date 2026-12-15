@@ -7,14 +7,15 @@
 # file:line for
 #
 #   a formal imperative, one of IMPERATIVES below (recursos-humanos' «usted» rule, the USTED list of
-#   tests/unit/StringsTest.php at 604b40c, and the forms APS-Conecta/farmacia#136 and APS-Conecta/estadistica#161
-#   list), opening a sentence: at the start of a line or after . ! ? ¿ ¡ « " ' > or ` and any white space, line
-#   breaks included, or inside one, in any case: after , ; or :, or after y, e or o unless a que or cuando at most
-#   200 characters before it, with none of , ; : . ! ? ¿ ¡ between, makes it a subjunctive; never as a code name,
-#   followed by : or =;
-#   one of IMPERATIVES or NOUN_FORMS (forms that are nouns too, «el cierre») with an attached pronoun, anywhere,
-#   in any case, accents aside: a «tú» imperative ends -a (-ar verbs) or -e (-er/-ir) before the pronoun, the
-#   «usted» form the other vowel («Ciérrelo», «Escríbalo»; in «tú» «Ciérralo», «Escríbelo»);
+#   tests/unit/StringsTest.php at 604b40c, and the forms APS-Conecta/farmacia#136, APS-Conecta/estadistica#161,
+#   APS-Conecta/totem#180 and APS-Conecta/territorio#299 list), opening a sentence: at the start of a line or after
+#   . ! ? ¿ ¡ « " ' > or ` and any white space, line breaks included, or inside one, in any case: after , ; : or —,
+#   or after y, e or o unless a que or cuando at most 200 characters before it, with none of , ; : . ! ? ¿ ¡
+#   between, makes it a subjunctive; never as a code name, followed by : or =;
+#   one of ENGLISH_FORMS (forms that are English words too, «update, retire and restore») opening a sentence;
+#   one of IMPERATIVES, NOUN_FORMS (forms that are nouns too, «el cierre») or ENGLISH_FORMS with an attached
+#   pronoun, anywhere, in any case, accents aside: a «tú» imperative ends -a (-ar verbs) or -e (-er/-ir) before
+#   the pronoun, the «usted» form the other vowel («Ciérrelo», «Escríbalo»; in «tú» «Ciérralo», «Escríbelo»);
 #   the word «usted», in any case.
 #
 # «Escriba Virtual», the «IA» section of that name (ia's CONTEXT.md), is a name, not an imperative, also where a
@@ -33,8 +34,10 @@ ROOT="$SELF_DIR/.."
 
 IMPERATIVES="Escriba Elija Revise Ingrese Seleccione Intente Recargue Avise Vuelva Agregue Cambie Descargue Suba
 Guarde Confirme Pida Haga Pulse Presione Espere Verifique Asegúrese Indique Contacte Introduzca Inténtelo
-Declare Quite Reclasifique Restaure Corrija Ponga Deje Cargue"
+Declare Quite Reclasifique Restaure Corrija Ponga Deje Cargue Dirija Acerque Toque Mire Escuche Finalice Marque
+Actualice Compruebe Convierta"
 NOUN_FORMS="Cierre"
+ENGLISH_FORMS="Complete Retire"
 
 die() { echo "voice-check: $*" >&2; exit 1; }
 
@@ -52,20 +55,22 @@ check_paths() {
 
   # Each file is read whole, so a sentence opener and its verb may sit on two lines; a report names the verb's
   # line.
-  IMPERATIVES="$IMPERATIVES" NOUN_FORMS="$NOUN_FORMS" perl -e '
+  IMPERATIVES="$IMPERATIVES" NOUN_FORMS="$NOUN_FORMS" ENGLISH_FORMS="$ENGLISH_FORMS" perl -e '
     use strict; use warnings; use utf8;
     binmode STDOUT, ":encoding(UTF-8)"; binmode STDERR, ":encoding(UTF-8)";
     utf8::decode(my $list = $ENV{IMPERATIVES});
     utf8::decode(my $nouns = $ENV{NOUN_FORMS});
+    utf8::decode(my $english = $ENV{ENGLISH_FORMS});
     my $verbs = join "|", split " ", $list;
+    my $openers = join "|", split " ", "$list $english";
     my %acute = (a => "á", e => "é", i => "í", o => "ó", u => "ú");
     my %vowel = map { ($_, "[$_$acute{$_}]", $acute{$_}, "[$_$acute{$_}]") } keys %acute;
-    my $stems = join "|", map { lc($_) =~ s{(.)}{$vowel{$1} // $1}ger } split " ", "$list $nouns";
+    my $stems = join "|", map { lc($_) =~ s{(.)}{$vowel{$1} // $1}ger } split " ", "$list $nouns $english";
     my $name = qr{(?<=Escriba)[\s*#/]+Virtual\b};
     my ($ends, $parts) = (q{.!?¿¡}, q{,;:});
-    my $inside = qr{(?:[$parts]|(?<!\b(?:[Qq]ue|[Cc]uando)\b[^$parts$ends]{0,200})\b[yeo])\s+};
+    my $inside = qr{(?:[$parts—]|(?<!\b(?:[Qq]ue|[Cc]uando)\b[^$parts$ends]{0,200})\b[yeo])\s+};
     my $attached = qr{\b(?i:$stems)(?:me|nos|se|les?|los?|las?)+\b};
-    my $usted = qr{(?:^|[$ends«"\x27>`])\s*\K(?:$verbs)\b(?!$name)|$inside\K(?i:$verbs)\b(?!$name|\s*[:=])|$attached|(?i:(?<!«)\busted\b|\busted\b(?!»))}m;
+    my $usted = qr{(?:^|[$ends«"\x27>`])\s*\K(?:$openers)\b(?!$name)|$inside\K(?i:$verbs)\b(?!$name|\s*[:=])|$attached|(?i:(?<!«)\busted\b|\busted\b(?!»))}m;
     my ($read, $found) = (0, 0);
     for my $file (@ARGV) {
       open my $in, "<:raw", $file or die "voice-check: cannot read $file: $!\n";
