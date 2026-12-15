@@ -1,4 +1,4 @@
-<!-- aps-agent-rules: start 583c17bf7ffb142607f1355fa56cb50117d7b6b5; generated, edit in APS-Conecta/.github -->
+<!-- aps-agent-rules: start f55540fc5da9596de29fe4dbb6eaa3faaa0cceb9; generated, edit in APS-Conecta/.github -->
 <!-- SPDX-FileCopyrightText: 2026 APS Conecta -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 
