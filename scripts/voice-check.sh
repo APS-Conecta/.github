@@ -10,8 +10,9 @@
 #   tests/unit/StringsTest.php at 604b40c, and the forms APS-Conecta/farmacia#136, APS-Conecta/estadistica#161,
 #   APS-Conecta/totem#180 and APS-Conecta/territorio#299 list), opening a sentence: at the start of a line or after
 #   . ! ? ¿ ¡ « " ' > or ` and any white space, line breaks included, or inside one, in any case: after , ; : or —,
-#   or after y, e or o unless a que or cuando at most 200 characters before it, with none of , ; : . ! ? ¿ ¡
-#   between, makes it a subjunctive; never as a code name, followed by : or =;
+#   opening a literal that continues one ending in a comma (side by side, or joined by + or .), or after y, e or o
+#   unless a que or cuando at most 200 characters before it, with none of , ; : . ! ? ¿ ¡ between, makes it a
+#   subjunctive; never as a code name, followed by : or =;
 #   one of ENGLISH_FORMS (forms that are English words too, «update, retire and restore») opening a sentence;
 #   one of IMPERATIVES, NOUN_FORMS (forms that are nouns too, «el cierre») or ENGLISH_FORMS with an attached
 #   pronoun, anywhere, in any case, accents aside: a «tú» imperative ends -a (-ar verbs) or -e (-er/-ir) before
@@ -67,10 +68,10 @@ check_paths() {
     my %vowel = map { ($_, "[$_$acute{$_}]", $acute{$_}, "[$_$acute{$_}]") } keys %acute;
     my $stems = join "|", map { lc($_) =~ s{(.)}{$vowel{$1} // $1}ger } split " ", "$list $nouns $english";
     my $name = qr{(?<=Escriba)[\s*#/]+Virtual\b};
-    my ($ends, $parts) = (q{.!?¿¡}, q{,;:});
-    my $inside = qr{(?:[$parts—]|(?<!\b(?:[Qq]ue|[Cc]uando)\b[^$parts$ends]{0,200})\b[yeo])\s+};
+    my ($ends, $parts, $quotes) = (q{.!?¿¡}, q{,;:}, q{"\x27`});
+    my $inside = qr{(?:[$parts—]|(?<!\b(?:[Qq]ue|[Cc]uando)\b[^$parts$ends]{0,200})\b[yeo])\s+|,\s*[$quotes]\s*[+.]?\s*[$quotes]\s*};
     my $attached = qr{\b(?i:$stems)(?:me|nos|se|les?|los?|las?)+\b};
-    my $usted = qr{(?:^|[$ends«"\x27>`])\s*\K(?:$openers)\b(?!$name)|$inside\K(?i:$verbs)\b(?!$name|\s*[:=])|$attached|(?i:(?<!«)\busted\b|\busted\b(?!»))}m;
+    my $usted = qr{(?:^|[$ends«$quotes>])\s*\K(?:$openers)\b(?!$name)|$inside\K(?i:$verbs)\b(?!$name|\s*[:=])|$attached|(?i:(?<!«)\busted\b|\busted\b(?!»))}m;
     my ($read, $found) = (0, 0);
     for my $file (@ARGV) {
       open my $in, "<:raw", $file or die "voice-check: cannot read $file: $!\n";
