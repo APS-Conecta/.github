@@ -10,4 +10,8 @@
 class Notice {
 	public const OFF = '«Escriba Virtual» no está disponible para ti. Pide a quien administra «IA» que te lo active.';
 	public const RETRY = 'No se guardó. Inténtalo de nuevo y revisa tu conexión.';
+	// Never hard-deleted; retire them instead.
+	/**
+	 * Asks on every create, update, complete, retire and restore: retire one by hand, or revert the import.
+	 */
 }
