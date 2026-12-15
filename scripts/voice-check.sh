@@ -10,8 +10,9 @@
 #   tests/unit/StringsTest.php at 604b40c, and the forms APS-Conecta/farmacia#136, APS-Conecta/estadistica#161,
 #   APS-Conecta/totem#180 and APS-Conecta/territorio#299 list), opening a sentence: at the start of a line or after
 #   . ! ? ¿ ¡ « " ' > or ` and any white space, line breaks included, or inside one, in any case: after , ; : or —,
-#   or after y, e or o unless a que or cuando at most 200 characters before it, with none of , ; : . ! ? ¿ ¡
-#   between, makes it a subjunctive; never as a code name, followed by : or =;
+#   opening a literal that continues one ending in a comma (side by side, or joined by + or .), or after y, e or o
+#   unless a que or cuando at most 200 characters before it, with none of , ; : . ! ? ¿ ¡ between, makes it a
+#   subjunctive; never as a code name, followed by : or =;
 #   one of ENGLISH_FORMS (forms that are English words too, «update, retire and restore») opening a sentence;
 #   one of IMPERATIVES, NOUN_FORMS (forms that are nouns too, «el cierre») or ENGLISH_FORMS with an attached
 #   pronoun, anywhere, in any case, accents aside: a «tú» imperative ends -a (-ar verbs) or -e (-er/-ir) before
@@ -67,10 +68,10 @@ check_paths() {
     my %vowel = map { ($_, "[$_$acute{$_}]", $acute{$_}, "[$_$acute{$_}]") } keys %acute;
     my $stems = join "|", map { lc($_) =~ s{(.)}{$vowel{$1} // $1}ger } split " ", "$list $nouns $english";
     my $name = qr{(?<=Escriba)[\s*#/]+Virtual\b};
-    my ($ends, $parts) = (q{.!?¿¡}, q{,;:});
-    my $inside = qr{(?:[$parts—]|(?<!\b(?:[Qq]ue|[Cc]uando)\b[^$parts$ends]{0,200})\b[yeo])\s+};
+    my ($ends, $parts, $quotes) = (q{.!?¿¡}, q{,;:}, q{"\x27`});
+    my $inside = qr{(?:[$parts—]|(?<!\b(?:[Qq]ue|[Cc]uando)\b[^$parts$ends]{0,200})\b[yeo])\s+|,\s*[$quotes]\s*[+.]?\s*[$quotes]\s*};
     my $attached = qr{\b(?i:$stems)(?:me|nos|se|les?|los?|las?)+\b};
-    my $usted = qr{(?:^|[$ends«"\x27>`])\s*\K(?:$openers)\b(?!$name)|$inside\K(?i:$verbs)\b(?!$name|\s*[:=])|$attached|(?i:(?<!«)\busted\b|\busted\b(?!»))}m;
+    my $usted = qr{(?:^|[$ends«$quotes>])\s*\K(?:$openers)\b(?!$name)|$inside\K(?i:$verbs)\b(?!$name|\s*[:=])|$attached|(?i:(?<!«)\busted\b|\busted\b(?!»))}m;
     my ($read, $found) = (0, 0);
     for my $file (@ARGV) {
       open my $in, "<:raw", $file or die "voice-check: cannot read $file: $!\n";
@@ -193,6 +194,27 @@ self_test() {
   want_hits src/inside.txt 1:avise 1:pulse 1:escriba 1:agregue 1:Revise 1:intente 2:Quite 2:deje 2:corrija 2:declare \
     2:reclasifique 2:restaure 2:ponga 3:cargue 5:avise
   must_report "inside a sentence in any case: after , ; : y e o, and after y once a comma or 200 characters part it from que" "$d" "$want" .
+
+  # continued A B C D E — a sentence split over two literals, the first ending in a comma and the next opening
+  # with A to E: side by side; a template literal, then + and a quoted literal after the line break; PHP's . after
+  # the line break; JS's + before it; a next literal that opens with a space. The independent source: the five
+  # Provisionador refusals APS-Conecta/gestion-aio#257 rewrote (gestion-aio e90fd0a,
+  # aps/provisionador/steps/apps.py:65-66), the template literal of gestion-aio 9ce8528
+  # (aps/provisionador/www/app.js:216-217) and PHP's . of territorio 9871ba0 (lib/Service/TaxonomyService.php:553-554).
+  continued() {
+    printf 'X = (\n    "Presiona «Reintentar»; si vuelve a ocurrir, "\n    "%s a APS Conecta."\n)\n' "$1"
+    printf 'note = \140Si el marcador no está sobre el establecimiento, \140\n\t+ \047%s clic en el lugar correcto.\047\n' "$2"
+    printf 'text = \047Para verlos, \047\n\t. \047%s visible solo esa capa.\047\n' "$3"
+    printf 'NOTE = \047Si no carga, \047 +\n\t\047%s la página.\047\n' "$4"
+    printf 'Y = "Si falla,"\n" %s a soporte."\n' "$5"
+  }
+  d="$(fixture continued)"
+  continued contacte haga deje recargue avise > "$d/src/continued.txt"
+  want_hits src/continued.txt 3:contacte 6:haga 8:deje 10:recargue 12:avise
+  must_report "opening a literal continued from one that ends in a comma: side by side, or joined by + or . before or after the line break" "$d" "$want" .
+  d="$(fixture continued-tu)"
+  continued contacta haz deja recarga avisa > "$d/src/continued.txt"
+  must_pass "the «tú» forms in the same shape" "$d" .
 
   # The independent source: the lines APS-Conecta/totem#180 (totem 4e71de4) and APS-Conecta/territorio#299
   # (territorio c4f0958) rewrote to «tú» because the check did not read them; the last line holds the bare forms of
