@@ -4,23 +4,24 @@
 // Self-test of the ticket run (../pi/ticket.workflow.js, APS-Conecta/.github#61). The script runs the way pi's
 // workflow tool runs it: `export` stripped from meta, the body wrapped in an async function, in a vm context that
 // holds only pi's workflow globals, with Date.now and Math.random throwing. Stub agents answer by label with canned
-// results that must fit the schema each call sends. Paths: ready (green and signed), question, parked after 3
-// rounds, and a failed step. Static checks: no Claude-only call, no owner identity or box path, rules.md names every
-// step. No model, no network.
+// results that must fit the schema each call sends, and every record passes ./record.mjs's check of the workflow's
+// part. Paths: ready (green and signed), question, parked after 3 rounds, a resume on a ruling file, a failed step and
+// a bad brief. Static checks: no Claude-only call, no owner identity or box path, rules.md names every step. No
+// model, no network.
 
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import vm from 'node:vm'
+import { validate } from './record.mjs'
 
 const SCRIPT = new URL('../pi/ticket.workflow.js', import.meta.url)
 const RULES = new URL('../rules.md', import.meta.url)
 // pi-subagents' workflow API (docs/workflows.md): an agent() option outside OPTION_KEYS throws at the call.
 const OPTION_KEYS = new Set(['label', 'phase', 'agentType', 'model', 'effort', 'isolation', 'gate', 'resume', 'schema'])
-// The result record (spec APS-Conecta/.github#57, «Ticket run»); the driver adds tokens and the session id.
-const RECORD = ['outcome', 'ticket', 'pr', 'head', 'tier', 'rounds', 'ruling', 'reason', 'question', 'tool_calls']
-const OUTCOMES = ['ready', 'question', 'parked', 'limit', 'already_done']
+// The workflow's part of the result record (./record.mjs); the driver adds tokens, toolCalls and session.
+const RECORD = ['outcome', 'ticket', 'pr', 'sha', 'tier', 'rounds', 'ruling', 'reason', 'question']
 const STEPS = ['Claim', 'Graph first', 'Resume', 'Test first', 'Static gates', 'Draft PR', 'CI', 'Review', 'Fix', 'Sign']
 
 // Runs the script with `answer(label)` as every agent's result; returns the record and the calls made.
@@ -54,7 +55,7 @@ function fits(value, schema, where) {
   if (type === 'object') for (const k of schema.required) fits(value[k], schema.properties[k], `${where}.${k}`)
 }
 
-function checkCalls(calls, answer) {
+function checkCalls(calls, answer, brief) {
   for (const { prompt, opts } of calls) {
     const extra = Object.keys(opts).filter(k => !OPTION_KEYS.has(k))
     assert.deepEqual(extra, [], `${opts.label}: options pi rejects`)
@@ -64,28 +65,16 @@ function checkCalls(calls, answer) {
     assert.ok(opts.schema, `${opts.label}: schema`)
     assert.doesNotMatch(prompt, /undefined|\[object Object\]/, `${opts.label}: an empty slot in the brief`)
     assert.match(prompt, /## Every step\n\n- Task:/, `${opts.label}: the rules are inlined`)
+    assert.ok(prompt.includes(`## Your brief (from the coordinator; binding)\n\n${brief}`), `${opts.label}: the brief`)
     const r = answer(opts.label)
     if (r) fits(r, opts.schema, opts.label)
   }
 }
 
-function checkRecord(r) {
-  assert.deepEqual(Object.keys(r), RECORD)
-  assert.ok(OUTCOMES.includes(r.outcome), r.outcome)
-  assert.equal(typeof r.ticket, 'string')
-  for (const k of ['pr', 'tool_calls']) assert.ok(r[k] === null || Number.isInteger(r[k]), k)
-  for (const k of ['head', 'ruling', 'reason']) assert.ok(r[k] === null || typeof r[k] === 'string', k)
-  assert.ok([null, 'full', 'light'].includes(r.tier), r.tier)
-  assert.ok(Number.isInteger(r.rounds) && r.rounds >= 0 && r.rounds <= 3, `rounds ${r.rounds}`)
-  if (r.question !== null) {
-    assert.deepEqual(Object.keys(r.question), ['text', 'options', 'pick'])
-    assert.ok(typeof r.question.text === 'string' && r.question.options.every(o => typeof o === 'string'))
-  }
-}
-
-// Canned results.
-const IMPL = { pr: 7, branch: 'feat/5-export', head: 'h1', tier: 'full', already_done: '', question: '', options: [],
-  pick: '', preexisting_ticket: 0, blocked: '', summary: 'red test, then the fix' }
+// Canned results; h(k) is a head sha.
+const h = k => String(k).repeat(40)
+const IMPL = { clone: '/work/farmacia-5', pr: 7, branch: 'feat/5-export', head: h(1), tier: 'full', ruling_file: '',
+  already_done: '', question: '', options: [], pick: '', preexisting_ticket: 0, blocked: '', summary: 'red test, then the fix' }
 const wait = (head, green = true) => ({ head, green, pending: false, failed: green ? [] : ['Seam: FAILURE https://ci/job/9'], summary: 'waited 4 min' })
 const REVIEW = { verdict: 'changes', findings: ['must-fix lib/a.js:3: off by one => compare with <='] }
 const ruling = (n, head) => ({ approve: n === 0, required_changes: Array.from({ length: n }, (_, i) => `change ${i + 1}`),
@@ -96,57 +85,70 @@ const signed = (approve, head) => ({ approve, head, missing: approve ? [] : ['ga
 export async function selfTest() {
   const source = readFileSync(SCRIPT, 'utf8')
   const rules = readFileSync(RULES, 'utf8')
-  const args = {
-    ticket: 'APS-Conecta/farmacia#5', kind: 'enhancement', spec: 'APS-Conecta/farmacia#1',
-    repo: { mode: 'auto', merge: 'squash', lock: '/locks/farmacia-instance.lock' }, work: '/work/farmacia-5',
-    identity: { name: 'Main Author', email: 'author@example.invalid' }, rules, graph: '/graph/graph.json', run: 'p1-farmacia-5',
-  }
+  // The driver's input (lib/driver.mjs): the brief is the coordinator's, as rules.md § Brief lists it.
+  const brief = 'Kind: enhancement; spec APS-Conecta/farmacia#1. Mode auto, merge squash, lock /work/locks/farmacia-instance.lock.\n'
+    + 'Clone: /work/farmacia-5. Graph: /graph/graph.json.'
+  const args = { ticket: 'APS-Conecta/farmacia#5', brief, run: 'farmacia-5-p1', rules }
   const run = async (answers, extra = {}) => {
     const answer = label => answers[label]
     const out = await runTicket(source, { ...args, ...extra }, answer)
-    checkCalls(out.calls, answer)
-    checkRecord(out.record)
+    checkCalls(out.calls, answer, brief)
+    assert.deepEqual(Object.keys(out.record), RECORD)
+    validate(out.record, { workflow: true })
     return { ...out, labels: out.calls.map(c => c.opts.label), brief: l => out.calls.find(c => c.opts.label === l).prompt }
   }
 
   // ready: full tier, one ruled change, a red CI head fixed once, then a sign on the green head.
   const ok = await run({
-    implement: IMPL, 'ci-wait implement 1': wait('h1'), 'standards r1': REVIEW, 'spec r1': REVIEW,
-    'neutral r1': ruling(1, 'h1'), 'fix r1': fixed('h1', 'h2'), 'ci-wait r1 1': wait('h2', false),
-    'ci-fix r1 1': fixed('h2', 'h3'), 'ci-wait r1 2': wait('h3'), 'sign r1': signed(true, 'h3'),
+    implement: IMPL, 'ci-wait implement 1': wait(h(1)), 'standards r1': REVIEW, 'spec r1': REVIEW,
+    'neutral r1': ruling(1, h(1)), 'fix r1': fixed(h(1), h(2)), 'ci-wait r1 1': wait(h(2), false),
+    'ci-fix r1 1': fixed(h(2), h(3)), 'ci-wait r1 2': wait(h(3)), 'sign r1': signed(true, h(3)),
   })
   assert.deepEqual(ok.labels, ['implement', 'ci-wait implement 1', 'standards r1', 'spec r1', 'neutral r1', 'fix r1',
     'ci-wait r1 1', 'ci-fix r1 1', 'ci-wait r1 2', 'sign r1'])
   assert.equal(ok.record.outcome, 'ready')
-  assert.deepEqual([ok.record.pr, ok.record.head, ok.record.tier, ok.record.rounds, ok.record.question, ok.record.tool_calls],
-    [7, 'h3', 'full', 1, null, null])
+  assert.deepEqual([ok.record.pr, ok.record.sha, ok.record.tier, ok.record.rounds, ok.record.reason, ok.record.question],
+    [7, h(3), 'full', 1, null, null])
   assert.match(ok.record.ruling, /neutral r1: 1 changes.*sign r1: approved/)
-  assert.match(ok.brief('implement'), /^Skills \(read each SKILL\.md and follow it\): `graphify`, `tdd`, `ponytail` \(.*\), `pr` \(/m)
-  for (const s of ['## Claim', '## Graph first', '## Test first', '## Static gates', '## Draft PR', '## Questions',
-    '## Repo notes: farmacia', '/graph/graph.json', 'Main Author <author@example.invalid>']) assert.ok(ok.brief('implement').includes(s), s)
-  assert.ok(ok.brief('spec r1').includes('`code-review`') && ok.brief('ci-fix r1 1').includes('`diagnosing-bugs`'))
+  assert.match(ok.brief('implement'), /^Skills \(read each SKILL\.md and follow it\): `graphify`, `tdd` for an enhancement, `diagnosing-bugs` for a bug .*, `ponytail` \(.*\), `pr` \(/m)
+  for (const s of ['## Brief', '## Claim', '## Resume', '## Graph first', '## Test first', '## Static gates', '## Draft PR',
+    '## Questions', '## Repo notes: farmacia']) assert.ok(ok.brief('implement').includes(`\n${s}\n`), s)
+  assert.ok(ok.brief('spec r1').includes('your worktree is /work/farmacia-5-spec.') && ok.brief('spec r1').includes('`code-review`'))
+  assert.ok(ok.brief('ci-fix r1 1').includes('`diagnosing-bugs`') && ok.brief('fix r1').startsWith('In /work/farmacia-5 (branch feat/5-export'))
   // The sign reads every edit since the ruling, from the fixer's base: the ruled change and the CI fix.
-  assert.match(ok.brief('sign r1'), /on top of h1;[\s\S]*1\. change 1\n2\. CI fix: fixed on h3/)
+  assert.match(ok.brief('sign r1'), new RegExp(`on top of ${h(1)};[\\s\\S]*1\\. change 1\n2\\. CI fix: fixed on ${h(3)}`))
 
   // question: an unclear ticket stops at implement, before any PR, with its options and pick.
   const q = await run({ implement: { ...IMPL, pr: 0, head: '', question: 'Which file holds the export?', options: ['a.csv', 'b.csv'], pick: 'a.csv' } })
   assert.deepEqual(q.labels, ['implement'])
-  assert.deepEqual([q.record.outcome, q.record.pr, q.record.rounds], ['question', null, 0])
+  assert.deepEqual([q.record.outcome, q.record.pr, q.record.sha, q.record.tier, q.record.rounds, q.record.ruling, q.record.reason],
+    ['question', null, null, null, 0, '', null])
   assert.deepEqual(q.record.question, { text: 'Which file holds the export?', options: ['a.csv', 'b.csv'], pick: 'a.csv' })
 
   // parked: light tier (one reviewer); every sign finds a gap, so the third round parks.
-  const answers = { implement: { ...IMPL, tier: 'light' }, 'ci-wait implement 1': wait('h1'), 'review r1': REVIEW, 'neutral r1': ruling(2, 'h1') }
-  for (const r of [1, 2, 3]) Object.assign(answers, { [`fix r${r}`]: fixed(`h${r}`, `h${r + 1}`), [`ci-wait r${r} 1`]: wait(`h${r + 1}`), [`sign r${r}`]: signed(false, `h${r + 1}`) })
-  const p = await run(answers, { kind: 'bug' })
-  assert.deepEqual([p.record.outcome, p.record.rounds, p.record.tier, p.record.head], ['parked', 3, 'light', 'h4'])
+  const answers = { implement: { ...IMPL, tier: 'light' }, 'ci-wait implement 1': wait(h(1)), 'review r1': REVIEW, 'neutral r1': ruling(2, h(1)) }
+  for (const r of [1, 2, 3]) Object.assign(answers, { [`fix r${r}`]: fixed(h(r), h(r + 1)), [`ci-wait r${r} 1`]: wait(h(r + 1)), [`sign r${r}`]: signed(false, h(r + 1)) })
+  const p = await run(answers)
+  assert.deepEqual([p.record.outcome, p.record.rounds, p.record.tier, p.record.sha], ['parked', 3, 'light', h(4)])
   assert.equal(p.record.reason, 'sign gaps after 3 rounds: gap')
-  assert.match(p.brief('implement'), /^Skills \(read each SKILL\.md and follow it\): `graphify`, `diagnosing-bugs`, `ponytail`/m)
   assert.match(p.brief('fix r2'), /make exactly these changes \(§ Fix\):\n1\. gap\n/)
+
+  // A run after a park whose brief names a ruling file: no review; the fixer applies the file, then the sign.
+  const rf = '/work/runs/farmacia-5-ruling.md'
+  const re = await run({ implement: { ...IMPL, ruling_file: rf }, 'ci-wait implement 1': wait(h(1)), 'fix r1': fixed(h(1), h(2)),
+    'ci-wait r1 1': wait(h(2)), 'sign r1': signed(true, h(2)) })
+  assert.deepEqual(re.labels, ['implement', 'ci-wait implement 1', 'fix r1', 'ci-wait r1 1', 'sign r1'])
+  assert.deepEqual([re.record.outcome, re.record.sha, re.record.ruling], ['ready', h(2), 'coordinator ruling; sign r1: approved'])
+  assert.ok(re.brief('fix r1').includes(`1. Each change the coordinator's ruling file ${rf} lists`))
 
   // A step with no result (died, missed its schema, or hit GLM's limit) parks the run and names the step.
   const d = await run({ implement: IMPL, 'standards r1': REVIEW, 'spec r1': REVIEW })
-  assert.deepEqual([d.record.outcome, d.record.pr, d.record.head], ['parked', 7, 'h1'])
+  assert.deepEqual([d.record.outcome, d.record.pr, d.record.sha], ['parked', 7, h(1)])
   assert.match(d.record.reason, /^step "ci-wait implement 1" failed/)
+
+  // A bad brief (here, rules without § Brief) parks before any agent runs.
+  const b = await run({}, { rules: rules.replace('\n## Brief\n', '\n## Brief notes\n') })
+  assert.deepEqual([b.labels, b.record.outcome, b.record.reason], [[], 'parked', 'bad brief: args.rules lacks Brief'])
 
   // No Claude-only call or mechanic is left, and nothing replays differently (pi's determinism rule).
   assert.doesNotMatch(source, /\bDate\.now\(|new Date\(\s*\)|Math\.random\(/, 'a call pi refuses (breaks resume)')

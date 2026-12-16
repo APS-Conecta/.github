@@ -2,28 +2,24 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 // The ticket run (APS-Conecta/.github#61, spec #57): pi takes ONE ticket to a draft PR that is green and signed on
-// its exact head. A port of the pipeline's last Claude Code Workflow script (tr10) to pi-subagents' workflow tool,
-// which runs it unchanged. Land, merges, tracking, spec closing and retros are the coordinator's (the Claude
-// session that drives pi), so pi never merges. The steps and every rule the agents follow live in ../rules.md;
-// each brief inlines the sections its step needs. Self-test: ../lib/workflow.mjs.
+// its exact head. A port of the pipeline's last Claude Workflow script (tr10) to pi-subagents' workflow tool, which
+// runs it unchanged. Land, merges, tracking, spec closing and retros are the coordinator's (the Claude session that
+// drives pi), so pi never merges. The steps and every rule the agents follow live in ../rules.md; each agent's
+// prompt inlines the sections its step needs. Self-test: ../lib/workflow.mjs.
 //
-// args, baked in by the driver's wrapper:
-//   ticket    'APS-Conecta/<repo>#<n>'
-//   kind      'bug' | 'enhancement' | 'docs' (the queue's kind)
-//   spec      the parent spec's ref, or null
-//   repo      the repo's row of ../repos.json, {mode, merge, lock}, with lock resolved to the instance lock file
-//   work      the ticket's clone (a fresh path)
-//   identity  {name, email} of origin/main's last commit (git log -1 --format='%an%n%ae' origin/main)
-//   rules     the text of ../rules.md
-//   graph     the org graph's graph.json, or null
-//   run       the run id, for claim comments and scratch dir names
-//   optional: tier (the coordinator's hint, full | light), notes (binding coordinator notes); to resume: pr, branch,
-//   park (the park reason), ruling (the coordinator's ruling file), answer (its answer to this ticket's question)
+// args, the input the driver's wrapper bakes in (../lib/driver.mjs):
+//   ticket  'APS-Conecta/<repo>#<n>'
+//   brief   the coordinator's brief (markdown): what rules.md § Brief lists. Every agent reads it whole.
+//   run     the run id, for claim comments and scratch dir names
+//   rules   the text of ../rules.md
+//   answer  after a question, {run, question, text, session}; the driver adds it to the brief as well
+// The implementer reports what the later steps need: the clone, the PR, its branch and head, the tier, and the
+// coordinator ruling file the brief names.
 //
-// Returns the result record the driver reads (lib/record.mjs): {outcome, ticket, pr, head, tier, rounds, ruling,
-// reason, question: {text, options, pick} | null, tool_calls}. outcome: ready | question | parked | already_done.
-// `limit` is the driver's: a failed agent() is null here whatever the cause, and only the run's progress entries
-// tell GLM's rate limit apart. tool_calls is null for the same reason: the driver sums the entries' toolCalls.
+// Returns the workflow's part of the result record (../lib/record.mjs): {outcome, ticket, pr, sha, tier, rounds,
+// ruling, reason, question}. outcome: ready | question | parked | already_done (reason: its evidence). `limit` is the
+// driver's: a failed agent() is null here whatever the cause, and only the run's progress entries tell GLM's rate
+// limit apart. The driver adds tokens, toolCalls and session the same way.
 export const meta = {
   name: 'aps-ticket',
   description: 'APS pipeline (APS-Conecta/.github#61): pi takes one ticket to a draft PR that is green and signed on its head',
@@ -43,12 +39,12 @@ const MODEL = 'zai/glm-5.3'
 const BUILD = 'max', JUDGE = 'max', WAIT = 'high'
 const ROUNDS = 3
 const CI_FIXES = 2
-const TEST_SKILL = { bug: '`diagnosing-bugs`', enhancement: '`tdd`' }
+const TEST_SKILL = '`tdd` for an enhancement, `diagnosing-bugs` for a bug (the kind in your brief)'
 
 const A = args || {}
 const [, REPO, NUM] = /^APS-Conecta\/([\w.-]+)#(\d+)$/.exec(A.ticket || '') || []
 const RULES = sections(A.rules || '', '## ')
-const S = { pr: A.pr || null, branch: A.branch || null, head: null, tier: null, rounds: 0 }
+const S = { clone: null, pr: null, branch: null, head: null, tier: null, rounds: 0, reviewed: false }
 const rulings = []
 // Edits no judge has read yet, and the head before the first of them: what the next sign signs.
 const unsigned = { base: null, edits: [] }
@@ -73,6 +69,7 @@ const mainRed = n => `main is red: ${ORG}/${REPO}#${n}`
 
 async function run(label, phase, prompt, schema, effort) {
   const r = await agent(prompt, { label, phase, schema, effort, agentType: AGENT, model: MODEL })
+  if (phase === 'Review' || phase === 'Sign') S.reviewed = true
   if (r == null) park(`step "${label}" failed: no result (the agent died, missed its schema or hit a limit)`)
   return r
 }
@@ -83,8 +80,9 @@ const judged = () => { unsigned.base = null; unsigned.edits = [] }
 // Schemas: flat, every field required; "" and 0 stand for none, so no field needs a null type.
 const obj = props => ({ type: 'object', properties: props, required: Object.keys(props) })
 const str = { type: 'string' }, int = { type: 'integer' }, bool = { type: 'boolean' }, strs = { type: 'array', items: str }
-const IMPL = obj({ pr: int, branch: str, head: str, tier: { type: 'string', enum: ['full', 'light'] }, already_done: str,
-  question: str, options: strs, pick: str, preexisting_ticket: int, blocked: str, summary: str })
+const IMPL = obj({ clone: str, pr: int, branch: str, head: str, tier: { type: 'string', enum: ['full', 'light'] },
+  ruling_file: str, already_done: str, question: str, options: strs, pick: str, preexisting_ticket: int, blocked: str,
+  summary: str })
 const CIW = obj({ head: str, green: bool, pending: bool, failed: strs, summary: str })
 const FIX = obj({ head_before: str, head: str, summary: str, preexisting_ticket: int, blocked: str })
 const REVIEW = obj({ verdict: { type: 'string', enum: ['approve', 'changes'] }, findings: strs })
@@ -93,27 +91,21 @@ const RULING = obj({ approve: bool, required_changes: strs, body_replacements: {
 const SIGN = obj({ approve: bool, head: str, missing: strs, rerun_jobs: strs, rationale: str })
 const BODY = obj({ applied: bool, detail: str })
 
-// Briefs: the step, the facts, what to return, then the rules sections the step follows.
-const rules = (...names) => [...names.map(n => `## ${n}\n\n${RULES[n]}`),
+// Prompts: the step, the facts, what to return, then the coordinator's brief and the rules sections the step follows.
+const rules = (...names) => [`## Your brief (from the coordinator; binding)\n\n${A.brief.trim()}`,
+  ...['Brief', ...names].map(n => `## ${n}\n\n${RULES[n]}`),
   `## Repo notes: ${REPO}\n\n${sections(RULES['Repo notes'] || '', '### ')[REPO] || 'None.'}`].join('\n\n')
-const facts = () => [
-  `Ticket: ${A.ticket} (${A.kind}${A.spec ? `; spec ${A.spec}` : ''}). Repo ${ORG}/${REPO}: mode ${A.repo.mode}, merges by ${A.repo.merge}, instance lock ${A.repo.lock}.`,
-  `Clone: ${A.work}${S.branch ? `; branch ${S.branch}` : ''}${S.pr ? `; draft PR #${S.pr}` : ''}${S.head ? `; head ${S.head}` : ''}. Commit as ${A.identity.name} <${A.identity.email}>. Run: ${A.run}.`,
-  A.notes ? `Coordinator notes (binding):\n${A.notes}` : '',
-].filter(Boolean).join('\n')
-const context = () => [
-  A.park ? `It parked before: ${A.park}` : '',
-  A.ruling ? `The coordinator's ruling file (what to change, what not to touch; binding): ${A.ruling}` : '',
-  A.answer ? `The coordinator's answer to this ticket's question (binding): ${A.answer}` : '',
-].filter(Boolean).join('\n')
+const facts = () => `Ticket: ${A.ticket}; repo ${ORG}/${REPO}; run ${A.run}.${S.clone ? ` Clone: ${S.clone}` : ''}${
+  S.branch ? `; branch ${S.branch}` : ''}${S.pr ? `; draft PR #${S.pr}` : ''}${S.head ? `; head ${S.head}` : ''}.`
 const skills = (...xs) => `Skills (read each SKILL.md and follow it): ${xs.filter(Boolean).join(', ')}.`
-const graph = () => `Graph: ${A.graph ? `\`graphify query "<question>" --graph ${A.graph}\`` : 'none in this brief; find code with git grep'}.`
 const settledText = s => s.length ? `Earlier rulings on this PR are settled; reopen one only with a fact it lacked, and say which:\n${
   s.map(x => `- Round ${x.round}: required ${JSON.stringify(x.required_changes)}; rationale: ${x.rationale}`).join('\n')}` : ''
 
 const IMPL_RETURN = `Return:
+- clone: the absolute path of the clone you worked in;
 - pr, branch, head: the draft PR's number (0 when there is none), its branch and its full head sha;
-- tier: "full" or "light", as § Draft PR says (the coordinator's hint: ${A.tier || 'none'});
+- tier: "full" or "light", as § Draft PR says (a tier your brief names wins);
+- ruling_file: the coordinator ruling file your brief names, else "";
 - already_done: the merged commit that already does what the ticket asks, with its evidence (sha, file:line), else "";
 - question, options, pick: as § Questions says, else "", [] and "";
 - preexisting_ticket: the number of this repo's ticket for a red on main (§ Claim), else 0;
@@ -122,21 +114,11 @@ const IMPL_RETURN = `Return:
 
 const implementPrompt = () => `You implement ${A.ticket} end to end, up to a draft PR on ${ORG}/${REPO} that is ready for review. Nothing else runs on this ticket.
 ${facts()}
-${context()}
-${skills('`graphify`', TEST_SKILL[A.kind], '`ponytail` (the smallest change that solves the ticket)', '`pr` (the PR body)')} ${graph()}
-Do § Claim, § Graph first, § Test first, § Static gates and § Draft PR, in order. When the ticket is unclear or two designs compete, stop before writing code, as § Questions says.
+${skills('`graphify`', TEST_SKILL, '`ponytail` (the smallest change that solves the ticket)', '`pr` (the PR body)')}
+When your brief names this ticket's open draft PR (a run after a park or a question), do § Resume; a ruling file it names goes on the ticket as § Resume says, and the Fix step applies it, so change no code for it here. Else do § Claim, § Graph first, § Test first, § Static gates and § Draft PR, in order. When the ticket is unclear or two designs compete, stop before writing code, as § Questions says.
 ${IMPL_RETURN}
 
-${rules('Every step', 'Budgets', 'Claim', 'Graph first', 'Test first', 'Static gates', 'Draft PR', 'Questions', 'Ticket shapes')}`
-
-const resumePrompt = () => `You resume ${A.ticket} on its open draft PR #${S.pr} on ${ORG}/${REPO}.
-${facts()}
-${context()}
-${skills('`graphify`', TEST_SKILL[A.kind], '`ponytail`')} ${graph()}
-Do § Resume.${A.ruling ? ' Post the ruling file on the ticket as § Resume says; the Fix step applies it, so change no code for it here.' : ''}
-${IMPL_RETURN} The summary says in one line what this resume changed.
-
-${rules('Every step', 'Budgets', 'Resume', 'Graph first', 'Test first', 'Static gates', 'Draft PR', 'Fix', 'Questions')}`
+${rules('Every step', 'Budgets', 'Claim', 'Resume', 'Graph first', 'Test first', 'Static gates', 'Draft PR', 'Fix', 'Questions', 'Ticket shapes')}`
 
 const waitPrompt = (rerun = []) => `You are the CI waiter for draft PR #${S.pr} on ${ORG}/${REPO} (${A.ticket}). Do § CI's waiter steps and nothing else.${
   rerun.length ? ` First rerun exactly these jobs, which ran no test: ${rerun.join(', ')}.` : ''} Run: ${A.run}.
@@ -154,7 +136,7 @@ ${rules('Every step', 'Budgets', 'CI', 'Fix', 'Test first', 'Static gates')}`
 
 const AXES = { standards: 'You review on the Standards axis.', spec: 'You review on the Spec axis.',
   review: 'You are the one reviewer of this light-tier change, on both axes.' }
-const reviewPrompt = (axis, settled) => `${AXES[axis]} Draft PR #${S.pr} on ${ORG}/${REPO} (${A.ticket}). Do § Review; your worktree is ${A.work}-${axis}.
+const reviewPrompt = (axis, settled) => `${AXES[axis]} Draft PR #${S.pr} on ${ORG}/${REPO} (${A.ticket}). Do § Review; your worktree is ${S.clone}-${axis}.
 ${facts()}
 ${skills('`code-review` (your axis only; spawn no agent)')}
 ${settledText(settled)}
@@ -170,10 +152,10 @@ Return approve, required_changes, body_replacements ([] unless § Ruling asks fo
 
 ${rules('Every step', 'Ruling', 'Review', 'Test first', 'Draft PR', 'Ticket shapes')}`
 
-const fixPrompt = changes => `In ${A.work} (branch ${S.branch}, draft PR #${S.pr} on ${ORG}/${REPO}; ${A.ticket}), make exactly these changes (§ Fix):
+const fixPrompt = changes => `In ${S.clone} (branch ${S.branch}, draft PR #${S.pr} on ${ORG}/${REPO}; ${A.ticket}), make exactly these changes (§ Fix):
 ${numbered(changes)}
 ${facts()}
-${skills('`ponytail`', TEST_SKILL[A.kind])}
+${skills('`ponytail`', TEST_SKILL)}
 Return head_before (the full head sha before your first commit), head (the head you pushed), summary (one line per change), preexisting_ticket (0 unless § CI's red-on-main rule applies) and blocked (else "").
 
 ${rules('Every step', 'Budgets', 'Fix', 'Test first', 'Static gates', 'Draft PR')}`
@@ -281,19 +263,18 @@ async function applyBody(r, settled, round, state) {
 }
 
 async function ticket() {
-  const resumed = !!S.pr
-  const im = await run(resumed ? 'resume' : 'implement', 'Implement', resumed ? resumePrompt() : implementPrompt(), IMPL, BUILD)
-  Object.assign(S, { pr: im.pr || S.pr, branch: im.branch || S.branch, head: im.head || S.head, tier: A.tier || im.tier || 'full' })
-  if (said(im.question)) return { outcome: 'question', reason: im.summary, question: { text: im.question, options: im.options, pick: im.pick || null } }
-  if (said(im.already_done) && !resumed) return { outcome: 'already_done', reason: im.already_done }
+  const im = await run('implement', 'Implement', implementPrompt(), IMPL, BUILD)
+  Object.assign(S, { clone: im.clone || null, pr: im.pr || null, branch: im.branch || null, head: im.head || null, tier: im.tier || 'full' })
+  if (said(im.question)) return { outcome: 'question', question: { text: im.question, options: im.options, pick: im.pick } }
+  if (said(im.already_done) && !S.pr) return { outcome: 'already_done', reason: im.already_done }
   if (im.preexisting_ticket) park(mainRed(im.preexisting_ticket))
   if (said(im.blocked)) park(im.blocked)
   if (!S.pr) park(`no PR opened: ${im.summary}`)
 
   const settled = [], state = {}
   let changes = null, early = null
-  if (A.ruling && resumed) {
-    changes = [`Each change the coordinator's ruling file ${A.ruling} lists, and nothing it says not to touch.`]
+  if (said(im.ruling_file)) {
+    changes = [`Each change the coordinator's ruling file ${im.ruling_file} lists, and nothing it says not to touch.`]
     settled.push({ round: 0, required_changes: changes, rationale: 'the coordinator ruled after a park' })
     rulings.push('coordinator ruling')
     await ciGate('implement')
@@ -327,13 +308,13 @@ async function ticket() {
   park('the rounds ended without a sign')
 }
 
-const ready = () => ({ outcome: 'ready', reason: `draft PR #${S.pr} is green and signed on ${S.head}` })
+const ready = () => ({ outcome: 'ready' })
 
 function brief() {
-  const missing = ['Every step', 'Budgets', 'Claim', 'Graph first', 'Resume', 'Test first', 'Static gates', 'Draft PR', 'CI',
-    'Review', 'Ruling', 'Fix', 'Sign', 'Questions', 'Ticket shapes', 'Repo notes'].filter(n => !RULES[n])
+  const missing = ['Brief', 'Every step', 'Budgets', 'Claim', 'Graph first', 'Resume', 'Test first', 'Static gates', 'Draft PR',
+    'CI', 'Review', 'Ruling', 'Fix', 'Sign', 'Questions', 'Ticket shapes', 'Repo notes'].filter(n => !RULES[n])
   if (!REPO) return 'args.ticket is not APS-Conecta/<repo>#<n>'
-  if (!A.work || !A.run || !A.repo || !A.identity) return 'args lack work, run, repo or identity'
+  if (!A.run || !String(A.brief || '').trim()) return 'args lack the run id or the brief'
   if (missing.length) return `args.rules lacks ${missing.join(', ')}`
   return null
 }
@@ -342,16 +323,15 @@ const bad = brief()
 log(`${A.ticket || 'no ticket'}: ${bad ? 'bad brief' : 'starts'}`)
 const out = bad ? { outcome: 'parked', reason: `bad brief: ${bad}` }
   : await ticket().catch(e => { if (e instanceof Park) return { outcome: 'parked', reason: e.message }; throw e })
-log(`${A.ticket}: ${out.outcome}${S.pr ? ` (PR #${S.pr})` : ''}: ${out.reason || ''}`)
+log(`${A.ticket}: ${out.outcome}${S.pr ? ` (PR #${S.pr}, head ${S.head})` : ''}${out.reason ? `: ${out.reason}` : ''}`)
 return {
   outcome: out.outcome,
   ticket: A.ticket || null,
   pr: S.pr || null,
-  head: S.head || null,
-  tier: S.tier,
+  sha: S.head || null,
+  tier: S.reviewed ? S.tier : null,
   rounds: S.rounds,
-  ruling: rulings.length ? rulings.join('; ') : null,
+  ruling: rulings.join('; '),
   reason: out.reason || null,
   question: out.question || null,
-  tool_calls: null,
 }

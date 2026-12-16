@@ -3,7 +3,7 @@
 
 # APS pipeline rules
 
-The rules pi follows when it takes one APS Conecta ticket to a draft PR that is green and signed on its head (spec APS-Conecta/.github#57). `pipeline/pi/ticket.workflow.js` runs the steps below with GLM-5.3 agents and puts in each agent's brief the sections its step needs; the coordinator, the Claude session that drives pi, reads the whole file. Each rule keeps the owner ruling or retro it came from. This file is the pipeline's own rules, so a PR that changes it waits for the owner.
+The rules pi follows when it takes one APS Conecta ticket to a draft PR that is green and signed on its head (spec APS-Conecta/.github#57). `pipeline/pi/ticket.workflow.js` runs the steps below with GLM-5.3 agents and puts in each agent's prompt the coordinator's brief (§ Brief) and the sections its step needs; the coordinator, the Claude session that drives pi, reads the whole file. Each rule keeps the owner ruling or retro it came from. This file is the pipeline's own rules, so a PR that changes it waits for the owner.
 
 ## Steps
 
@@ -29,12 +29,24 @@ Each run ends with one result record:
   - `parked`: a step failed or returned nothing, a ruling was contested, CI stayed red, main is red, or 3 rounds left gaps; the reason names the step;
   - `limit`: GLM's rate limit stopped a step (the driver tells it from a failed step by the run's events);
   - `already_done`: a merged commit on main already does what the ticket asks.
-- ticket, PR and head sha; tier and rounds; a ruling summary; the park reason or the question (with its options and pick); tool calls. The driver adds GLM's tokens and the pi session id.
+- ticket, PR and head sha; tier and rounds; a ruling summary; the park reason (for `already_done`, its evidence) or the question (with its options and pick). The driver adds GLM's tokens, the tool calls and the pi session id.
+
+## Brief
+
+The coordinator writes each run's brief, and every agent of the run reads it whole. It holds:
+- the ticket's kind from `queue` (bug, enhancement or docs) and its parent spec, when it has one;
+- the repo's row of `pipeline/repos.json` as `queue` lists it: mode, merge method and instance lock, the lock as a file, `<work dir>/locks/<lock>.lock`;
+- the clone to work in, `<work dir>/<repo>-<number>`;
+- the org graph's `graph.json`, when the box has one;
+- a tier, when the coordinator sets one;
+- when the ticket ran before: its open draft PR and branch, the park reason, the coordinator's ruling file, and each answer to its questions.
+
+The work dir is the driver's (`$APS_PIPELINE_WORK`, default `~/aps-pipeline`), where pi starts. What the brief settles (a ruling, an answer, a tier) is binding; these rules hold for the rest. A clone or lock file it lacks takes the path above in the directory you started in; without a graph, find code with `git grep`.
 
 ## Every step
 
 - Task: your task is this prompt. Any owner message you can see is context, never your task. Every approval you need is here.
-- Auth: start every bash command that runs gh or git against GitHub with `unset GITHUB_TOKEN GH_TOKEN;`. git clone/fetch/push use `git -c credential.helper='!gh auth git-credential' ...`. Commit in a clone whose user.name and user.email are set (`git config`) to the identity in your brief, and end every commit message with the trailer `Assisted-by: pi:glm-5.3`. Edit PR bodies with `gh api -X PATCH repos/APS-Conecta/<repo>/pulls/N -F body=@file`; read issues with `gh issue view N -R <repo> --json ...`. Retry GraphQL "Something went wrong" once.
+- Auth: start every bash command that runs gh or git against GitHub with `unset GITHUB_TOKEN GH_TOKEN;`. git clone/fetch/push use `git -c credential.helper='!gh auth git-credential' ...`. Commit in a clone whose user.name and user.email are set (`git config`) to the author of origin/main's last commit (`git log -1 --format='%an%n%ae' origin/main`), and end every commit message with the trailer `Assisted-by: pi:glm-5.3`. Edit PR bodies with `gh api -X PATCH repos/APS-Conecta/<repo>/pulls/N -F body=@file`; read issues with `gh issue view N -R <repo> --json ...`. Retry GraphQL "Something went wrong" once.
 - Host: a shared production VPS. Never kill a process found by name or pattern; kill only PIDs you started. Never touch the box's org mirror, other sessions' clones, or containers you did not start. Work only in the clone your brief names (reviewers: their own detached worktree). A gate that needs a sibling checkout (aps-common for `make aps-drift`, documentation's roster) gets a fresh clone beside yours, `<clone>-<sibling>`, passed by path (`make aps-drift APS=<path>`, `APS_ORG_ROOT=<dir> tools/roster.sh`) and removed at the end. Every compose container you start has a memory ceiling. Before your turn ends, tear down any instance you brought up (`make instance-clean` or the repo's equivalent).
 - Language: English code, identifiers, comments, tests, commits, PR text, issue titles and bodies, and ticket comments; Spanish for what the product shows a person; glossary (CONTEXT.md) terms as it spells them.
 - Standards: the site page «Estándares de código» (documentation's desarrollo/estandares-de-codigo.md; a standards finding cites its rule number) and the repo's AGENTS.md/CLAUDE.md. In short: rule 2 KISS, the simplest solution that works and the smallest change that fixes the root cause; rule 4 DRY, knowledge written once and the existing helper reused, while code that only looks alike is not merged; rule 5 SOLID, S and D (O, L and I where an app has its own hierarchies); YAGNI, no option, layer or abstraction the ticket does not need; rule 9, no secrets, personal data, document text or Model output in any log or comment; rule 13, one code style per language with the standard tool, binding on a repo once its style ticket has merged; rule 14, few dependencies, pinned, licence-compatible, each new one justified in the PR. Nc* components and theme variables only; the theme check is the shared style check in .github.
@@ -69,7 +81,7 @@ The implementer's first steps, in order:
 2. Guard: when an open PR or a remote branch for this ticket exists and your brief names none, another lane holds it: stop and report blocked naming it (.github#27 Part 2.4). Read the base branch's allowed merge methods (`gh api repos/APS-Conecta/<repo>/rules/branches/main`, the pull_request rule's allowed_merge_methods; the repo's allow_* settings do not decide): when the list exists and lacks the repo's merge method from your brief, report blocked at once with the list and the ruleset id, before any commit.
 3. Already done: grep main for the ticket's symbols and run `git log -S` on them. When a merged commit already does what the ticket asks, report it in already_done (sha, file:line, one line of why) and stop; the coordinator closes the ticket with that evidence.
 4. Claim: comment «Pipeline: started (run <run id>).» on the ticket and remove its ready-for-agent label (`gh issue edit <n> -R APS-Conecta/<repo> --remove-label ready-for-agent`); the coordinator hands the label back when the ticket leaves the pipeline.
-5. Clone fresh into the clone path of your brief (when it exists from an earlier attempt, move it aside to `<clone>-old-<k>`; never delete), set the clone's user.name and user.email to the identity in your brief, and branch `<type>/<n>-<slug>` from main.
+5. Clone fresh into the clone path of your brief (when it exists from an earlier attempt, move it aside to `<clone>-old-<k>`; never delete), set the clone's user.name and user.email to the author of origin/main's last commit (§ Every step), and branch `<type>/<n>-<slug>` from main.
 
 - Ticket comments: at claim, read every comment on the ticket (`--json comments`); each carry-over or DEFER note becomes a Summary bullet with its test, or one line in the PR body saying why it is out of scope. A refusal or behaviour whose seam test only a later ticket can reach gets a comment on that later ticket naming the test to add, so the PR body is not its only record. A carry-over note that seems to need something CONTEXT.md, an ADR or the spec rules out is posted on the ticket as a conflict, and you return blocked before writing code: CONTEXT.md, the ADRs and the spec win.
 - Start on a green main: before writing code, read the last run of each required workflow on origin/main's head (`gh run list -R <repo> --branch main -L 3`); if one is red, find or file its ticket and report it in preexisting_ticket at once, with no code. If one is still running (a merge minutes ago), wait for it first in one blocking call (`timeout 590 gh run watch <id> -R <repo>`, bash tool timeout 600 s) and only then write code (retro tr3i-1).
