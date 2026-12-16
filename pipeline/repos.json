@@ -1,5 +1,5 @@
 {
-  "laneCap": 2,
+  "laneCap": 5,
   "repos": {
     ".github": { "mode": "drafts", "merge": "squash", "lock": ".github-instance" },
     "aps-common": { "mode": "auto", "merge": "squash", "lock": "aps-common-instance" },
