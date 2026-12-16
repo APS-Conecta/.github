@@ -2,7 +2,8 @@
   "laneCap": 2,
   "repos": {
     ".github": { "mode": "drafts", "merge": "squash", "lock": ".github-instance" },
-    "aps-common": { "mode": "auto", "merge": "squash", "lock": "aps-common-instance" },
+    "aps-common": { "mode": "auto", "merge": "squash", "lock": "aps-common-instance",
+      "consumers": ["totem", "recursos-humanos", "estadistica", "farmacia", "territorio", "epidemiologia"] },
     "buscador-documental": { "mode": "drafts", "merge": "squash", "lock": "buscador-documental-instance" },
     "Databases": { "mode": "auto", "merge": "squash", "lock": "Databases-instance" },
     "documentation": { "mode": "auto", "merge": "squash", "lock": "documentation-instance" },
