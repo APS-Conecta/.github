@@ -241,10 +241,10 @@ export async function selfTest() {
     'aps-common#11', 'buscador-documental#31', 'documentation#50', 'farmacia#6'].map(r => `APS-Conecta/${r}`))
 
   // Lanes, cap 5: farmacia#10 overlaps farmacia#3 (lib/Export/), farmacia#13 names CHANGELOG.md, aps-common#11 has
-  // no Touches line; the cap then stops documentation#50 and farmacia#6. The table's pilot cap of 1 takes the head.
+  // no Touches line; the cap then stops documentation#50 and farmacia#6. A pilot cap of 1 takes the head.
   assert.deepEqual(all.lanes, ['aps-common#14', 'farmacia#4', 'aps-common#12', 'farmacia#3', 'buscador-documental#31']
     .map(r => `APS-Conecta/${r}`))
-  assert.deepEqual((await buildQueue({ gh, table })).lanes, ['APS-Conecta/aps-common#14'])
+  assert.deepEqual((await buildQueue({ gh, table: { ...table, laneCap: 1 } })).lanes, ['APS-Conecta/aps-common#14'])
 
   // A repo, a spec or a ticket list narrows the queue.
   const only = async narrow => { const q = await run({ narrow }); return [q.frontier.map(f => f.ticket), reasons(q)] }
