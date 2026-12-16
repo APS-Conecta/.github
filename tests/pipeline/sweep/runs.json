@@ -1,0 +1,26 @@
+{
+ "github-17-20261216120000-aaaa": {
+  "brief": {"graph": "/graph/graph.json", "tickets": [
+   {"ticket": "APS-Conecta/aps-common#11", "owner": "APS-Conecta", "repo": "aps-common", "number": 11, "title": "refactor: tidy fold helpers", "checkout": "/work/sweep/aps-common", "sha": "0822bc269edd28613d469e7528b8f90f3cad2907"},
+   {"ticket": "APS-Conecta/aps-common#12", "owner": "APS-Conecta", "repo": "aps-common", "number": 12, "title": "feat: slug for ñ", "checkout": "/work/sweep/aps-common", "sha": "0822bc269edd28613d469e7528b8f90f3cad2907"},
+   {"ticket": "APS-Conecta/aps-common#14", "owner": "APS-Conecta", "repo": "aps-common", "number": 14, "title": "fix(fold): drop the BOM", "checkout": "/work/sweep/aps-common", "sha": "0822bc269edd28613d469e7528b8f90f3cad2907"},
+   {"ticket": "APS-Conecta/documentation#50", "owner": "APS-Conecta", "repo": "documentation", "number": 50, "title": "Docs: dose page", "checkout": "/work/sweep/documentation", "sha": "5d1c1f2e2b0a4c559a430e7f2c9b1a0159a1b2c3"}]},
+  "value": [
+   {"ticket": "APS-Conecta/aps-common#11", "verdict": "valid", "evidence": "0822bc2:lib/fold.js:12-14", "touches": "Touches: lib/fold.js, tests/fold.test.js", "note": "fold() still keeps the | BOM."},
+   {"ticket": "APS-Conecta/aps-common#12", "verdict": "done", "evidence": "https://github.com/APS-Conecta/aps-common/pull/31", "touches": "", "note": "slug() folds ñ\nsince PR #31."},
+   {"ticket": "APS-Conecta/aps-common#14", "verdict": "outdated", "evidence": "the BOM code is gone", "touches": "", "note": "Replaced by the reader."},
+   {"ticket": "APS-Conecta/documentation#50", "verdict": "needs_triage", "evidence": "", "touches": "", "note": "sweep agent failed"}],
+  "failure": null,
+  "tokens": {"input": 30000, "output": 4000, "cacheRead": 1000, "cacheWrite": 0},
+  "toolCalls": 50
+ },
+ "github-17-20261216120001-bbbb": {
+  "brief": {"graph": null, "tickets": [
+   {"ticket": "APS-Conecta/farmacia#2", "owner": "APS-Conecta", "repo": "farmacia", "number": 2, "title": "feat(export): CSV download", "checkout": "/work/sweep/farmacia", "sha": "8631779230c8902ec7f8175cfd5e1debc501e73a"},
+   {"ticket": "APS-Conecta/farmacia#3", "owner": "APS-Conecta", "repo": "farmacia", "number": 3, "title": "feat(export): header row", "checkout": "/work/sweep/farmacia", "sha": "8631779230c8902ec7f8175cfd5e1debc501e73a"}]},
+  "value": null,
+  "failure": {"outcome": "limit", "reason": "GLM limit: 429: {\"code\":\"1308\",\"message\":\"Usage limit reached for 5 hour. Your limit will reset at 2026-12-16 18:00:00\"}"},
+  "tokens": {"input": 1000, "output": 100, "cacheRead": 0, "cacheWrite": 0},
+  "toolCalls": 3
+ }
+}

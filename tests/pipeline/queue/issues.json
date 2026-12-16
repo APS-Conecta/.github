@@ -1,0 +1,40 @@
+{
+  "search": [
+    { "number": 1, "title": "Spec: vademécum export", "repository_url": "https://api.github.com/repos/APS-Conecta/farmacia", "created_at": "2026-10-01T00:00:00Z", "labels": [], "sub_issues_summary": { "total": 3 } },
+    { "number": 2, "title": "feat(export): CSV download", "repository_url": "https://api.github.com/repos/APS-Conecta/farmacia", "created_at": "2026-10-02T00:00:00Z", "labels": [], "parent_issue_url": "https://api.github.com/repos/APS-Conecta/farmacia/issues/1", "issue_dependencies_summary": { "blocked_by": 1, "total_blocked_by": 1 } },
+    { "number": 3, "title": "feat(export): header row", "repository_url": "https://api.github.com/repos/APS-Conecta/farmacia", "created_at": "2026-10-03T00:00:00Z", "labels": [], "parent_issue_url": "https://api.github.com/repos/APS-Conecta/farmacia/issues/1", "issue_dependencies_summary": { "blocked_by": 0, "total_blocked_by": 1 }, "body": "## Blocked by\n\n- #9\n\nTouches: lib/Export/, `src/export.js`" },
+    { "number": 4, "title": "Dose rounds the wrong way", "repository_url": "https://api.github.com/repos/APS-Conecta/farmacia", "created_at": "2026-11-20T00:00:00Z", "labels": [{ "name": "bug" }], "body": "Touches: lib/Dose.php" },
+    { "number": 5, "title": "feat: import tweaks", "repository_url": "https://api.github.com/repos/APS-Conecta/farmacia", "created_at": "2026-10-05T00:00:00Z", "labels": [], "body": "Blocked by: APS-Conecta/aps-common#7\n\nTouches: lib/Import/" },
+    { "number": 6, "title": "README: import section", "repository_url": "https://api.github.com/repos/APS-Conecta/farmacia", "created_at": "2026-09-01T00:00:00Z", "labels": [{ "name": "documentation" }], "body": "## Blocked by\n\n- #8\n\n## Notes\n\n- **Touches:** README.md" },
+    { "number": 10, "title": "feat(export): quoting", "repository_url": "https://api.github.com/repos/APS-Conecta/farmacia", "created_at": "2026-10-10T00:00:00Z", "labels": [], "body": "Touches: lib/Export/Csv.php" },
+    { "number": 13, "title": "chore: release 1.2", "repository_url": "https://api.github.com/repos/APS-Conecta/farmacia", "created_at": "2026-10-11T00:00:00Z", "labels": [], "body": "Touches: CHANGELOG.md, appinfo/info.xml" },
+    { "number": 11, "title": "refactor: tidy fold helpers", "repository_url": "https://api.github.com/repos/APS-Conecta/aps-common", "created_at": "2026-10-12T00:00:00Z", "labels": [], "body": "No line naming files." },
+    { "number": 12, "title": "feat: slug for ñ", "repository_url": "https://api.github.com/repos/APS-Conecta/aps-common", "created_at": "2026-10-13T00:00:00Z", "labels": [], "parent_issue_url": "https://api.github.com/repos/APS-Conecta/aps-common/issues/9", "body": "Touches: src/slug.js" },
+    { "number": 14, "title": "fix(fold): drop the BOM", "repository_url": "https://api.github.com/repos/APS-Conecta/aps-common", "created_at": "2026-10-20T00:00:00Z", "labels": [], "body": "Touches: src/fold.js" },
+    { "number": 20, "title": "fix: map crash", "repository_url": "https://api.github.com/repos/APS-Conecta/territorio", "created_at": "2026-10-01T00:00:00Z", "labels": [{ "name": "bug" }] },
+    { "number": 30, "title": "OCR queue", "repository_url": "https://api.github.com/repos/APS-Conecta/buscador-documental", "created_at": "2026-10-14T00:00:00Z", "labels": [{ "name": "enhancement" }], "body": "Touches: buscador/ocr/" },
+    { "number": 31, "title": "Chunker", "repository_url": "https://api.github.com/repos/APS-Conecta/buscador-documental", "created_at": "2026-10-15T00:00:00Z", "labels": [{ "name": "enhancement" }], "body": "Touches: buscador/chunk/" },
+    { "number": 50, "title": "Docs: dose page", "repository_url": "https://api.github.com/repos/APS-Conecta/documentation", "created_at": "2026-08-01T00:00:00Z", "labels": [], "body": "Touches: docs/dose.md" },
+    { "number": 51, "title": "Spec: new manual", "repository_url": "https://api.github.com/repos/APS-Conecta/documentation", "created_at": "2026-08-02T00:00:00Z", "labels": [] },
+    { "number": 1, "title": "feat: a repo outside the table", "repository_url": "https://api.github.com/repos/APS-Conecta/pwm", "created_at": "2026-01-01T00:00:00Z", "labels": [] }
+  ],
+  "issues": {
+    "APS-Conecta/farmacia#8": { "state": "closed", "created_at": "2026-08-30T00:00:00Z" },
+    "APS-Conecta/farmacia#9": { "state": "open", "created_at": "2026-09-30T00:00:00Z" },
+    "APS-Conecta/aps-common#7": { "state": "open", "created_at": "2026-09-07T00:00:00Z" },
+    "APS-Conecta/aps-common#9": { "state": "open", "created_at": "2026-07-01T00:00:00Z" }
+  },
+  "signs": {
+    "APS-Conecta/buscador-documental#30": {
+      "closedByPullRequestsReferences": { "nodes": [{ "number": 40, "headRefOid": "abc1234def5678abc1234def5678abc1234def56" }] },
+      "comments": { "nodes": [{ "body": "Pipeline sign: approved\n\nAPS-Conecta/buscador-documental#30 at head `abc1234`." }] }
+    },
+    "APS-Conecta/buscador-documental#31": {
+      "closedByPullRequestsReferences": { "nodes": [{ "number": 41, "headRefOid": "def5678abc1234def5678abc1234def5678abc12" }] },
+      "comments": { "nodes": [
+        { "body": "Pipeline sign: approved\n\nAPS-Conecta/buscador-documental#31 at head `0011223`." },
+        { "body": "Pipeline sign: 2 gaps\n\nAPS-Conecta/buscador-documental#31 at head `def5678`." }
+      ] }
+    }
+  }
+}
