@@ -237,7 +237,13 @@ export const commands = {
     return 0
   },
   async result([run]) { if (!run) return usage('result <run>'); console.log(JSON.stringify(result(run), null, 2)); return 0 },
-  async answer([run, ...text]) { if (!text.length) return usage('answer <run> <text>'); console.log(answer(run, text.join(' '))); return 0 },
+  async answer([run, ...text]) {
+    if (!text.length) return usage('answer <run> <text>')
+    const next = answer(run, text.join(' '))
+    console.error(`answer: pi cannot continue a workflow agent from another run; ${next} reruns the ticket with the answer`)
+    console.log(next)
+    return 0
+  },
   async stop([run]) { if (!run) return usage('stop <run>'); console.log(stop(run) ? 'stopping' : 'already ended'); return 0 },
 }
 
@@ -344,6 +350,10 @@ export async function selfTest() {
     assert.deepEqual(JSON.parse(cli('status', slow).stdout), { run: slow, ticket: TICKET, status: 'ended' })
     assert.equal(JSON.parse(cli('result', slow).stdout).session, slow)
     assert.deepEqual(cli('status').stdout.split('\n').filter(Boolean).map(l => JSON.parse(l).run).sort(), list().sort())
+    const rerun = cli('answer', next, 'take', 'b')
+    assert.match(rerun.stderr, /^answer: pi cannot continue a workflow agent from another run; \S+ reruns the ticket/)
+    await settle(rerun.stdout.trim())
+    assert.equal(meta(next).answeredBy, rerun.stdout.trim())
 
     // stop signals the recorded PID's process group; the run ends parked, its reason says it was stopped.
     assert.equal(stop(hang), true)
