@@ -16,9 +16,9 @@
 // (every line pi prints, plus the driver's own driver_* lines), stderr.log and sessions/ (pi's session files,
 // the run's and every agent's). result and status read only these files, so they work after the caller is gone.
 //
-// start writes wrapper.js, a workflow with its input baked in ({ticket, brief, run, answer?}): it calls the ticket
-// workflow by scriptPath and logs `RESULT <json>`. pi's workflow flag takes no args, and `pi -p` or `--mode json`
-// end the workflow when their prompts settle, so the run is
+// start writes wrapper.js, a workflow with its input baked in ({ticket, brief, run, rules, answer?}; rules: the text of
+// pipeline/rules.md, which a workflow cannot read): it calls the ticket workflow by scriptPath and logs `RESULT <json>`.
+// pi's workflow flag takes no args, and `pi -p` or `--mode json` end the workflow when their prompts settle, so the run is
 //   $PI_BIN --mode rpc --session-id <run> -e pipeline/pi/guard.mjs --subagents-workflow-file=<run>/wrapper.js
 // (PI_BIN defaults to the pi on PATH), started in $APS_PIPELINE_WORK with PI_CODING_AGENT_SESSION_DIR=<run>/sessions,
 // and sends no prompt. pi resolves agent files from its start directory, and a missing aps-worker falls back,
@@ -60,6 +60,7 @@ import { validate } from './record.mjs'
 const SELF = fileURLToPath(import.meta.url)
 const PI_DIR = fileURLToPath(new URL('../pi', import.meta.url))
 const GUARD = join(PI_DIR, 'guard.mjs')
+const RULES = fileURLToPath(new URL('../rules.md', import.meta.url))
 const STALE_MS = 30 * 60e3
 const LIMIT = ['1302', '1305', '1308', '1310']
 const OWNER = ['1309', '1113']
@@ -110,7 +111,8 @@ function launch({ ticket, brief, workflow = 'ticket.workflow.js', answer }) {
   mkdirSync(join(d, 'sessions'), { recursive: true })
   installAgent(cwd)
   writeFileSync(join(d, 'brief.md'), brief)
-  writeFileSync(join(d, 'wrapper.js'), wrapper(run, ticket, script, { ticket, brief, run, ...(answer ? { answer } : {}) }))
+  writeFileSync(join(d, 'wrapper.js'), wrapper(run, ticket, script, { ticket, brief, run, rules: readFileSync(RULES, 'utf8'),
+    ...(answer ? { answer } : {}) }))
   const argv = [process.env.PI_BIN || 'pi', '--mode', 'rpc', '--session-id', run, '-e', GUARD,
     `--subagents-workflow-file=${join(d, 'wrapper.js')}`]
   const m = { run, ticket, workflow: script, cwd, argv, started: new Date().toISOString() }
@@ -286,7 +288,8 @@ export async function selfTest() {
     assert.deepEqual(seen.argv, ['--mode', 'rpc', '--session-id', ready, '-e', GUARD, `--subagents-workflow-file=${wrapperFile}`])
     assert.deepEqual([seen.cwd, seen.sessionDir], [env.APS_PIPELINE_WORK, join(dir(ready), 'sessions')])
     assert.match(seen.agentFile, new RegExp(`^name: aps-worker$[^]*^extensions: \\["${GUARD}"\\]$`, 'm'))
-    assert.deepEqual(seen.input, { ticket: TICKET, brief: 'Notes for the ticket.\nstream: ready\n', run: ready })
+    const rules = readFileSync(RULES, 'utf8')
+    assert.deepEqual(seen.input, { ticket: TICKET, brief: 'Notes for the ticket.\nstream: ready\n', run: ready, rules })
     assert.match(readFileSync(wrapperFile, 'utf8'), new RegExp(`^const r = await workflow\\(\\{ scriptPath: "${join(PI_DIR, 'ticket.workflow.js')}" \\}, input\\)\n`
       + `log\\('RESULT ' \\+ JSON.stringify\\(r\\)\\)$`, 'm'))
     assert.throws(() => start(TICKET, brief('ready'), '../lib/queue.mjs'), /the workflow must live in/)
@@ -303,7 +306,7 @@ export async function selfTest() {
     const next = answer(asked, 'Keep csv; xlsx is out of scope.')
     await settle(next)
     const input = raw(join(dir(next), 'events.jsonl')).map(parse).find(e => e.type === 'stand_in').input
-    assert.deepEqual(input, { ticket: TICKET, run: next, answer: { run: asked, question: 'Keep the CSV dialect or switch to xlsx?',
+    assert.deepEqual(input, { ticket: TICKET, run: next, rules: readFileSync(RULES, 'utf8'), answer: { run: asked, question: 'Keep the CSV dialect or switch to xlsx?',
       text: 'Keep csv; xlsx is out of scope.', session: 'impl-2' }, brief: `Notes for the ticket.\nstream: question\n\n## Answer to the `
       + `question of run ${asked}\n\nQuestion: Keep the CSV dialect or switch to xlsx?\n\nAnswer: Keep csv; xlsx is out of scope.\n` })
     assert.equal(meta(asked).answeredBy, next)
