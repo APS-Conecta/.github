@@ -113,6 +113,9 @@ export async function selfTest() {
   assert.match(ok.brief('implement'), /^Skills \(read each SKILL\.md and follow it\): `graphify`, `tdd` for an enhancement, `diagnosing-bugs` for a bug .*, `ponytail` \(.*\), `pr` \(/m)
   for (const s of ['## Brief', '## Claim', '## Resume', '## Graph first', '## Test first', '## Static gates', '## Draft PR',
     '## Questions', '## Repo notes: farmacia']) assert.ok(ok.brief('implement').includes(`\n${s}\n`), s)
+  // The claim is a comment: the ticket keeps ready-for-agent, and the queue skips it while its run lives.
+  assert.match(ok.brief('implement'), /^4\. Claim: comment «Pipeline: started \(run <run id>\)\.» on the ticket\. Leave its ready-for-agent label/m)
+  assert.doesNotMatch(ok.brief('implement'), /remove-label ready-for-agent|hands the label back/)
   assert.ok(ok.brief('spec r1').includes('your worktree is /work/farmacia-5-spec.') && ok.brief('spec r1').includes('`code-review`'))
   assert.ok(ok.brief('ci-fix r1 1').includes('`diagnosing-bugs`') && ok.brief('fix r1').startsWith('In /work/farmacia-5 (branch feat/5-export'))
   // The sign reads every edit since the ruling, from the fixer's base: the ruled change and the CI fix.

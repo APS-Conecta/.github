@@ -24,7 +24,7 @@
     "APS-Conecta/aps-common#7": { "state": "open", "created_at": "2026-09-07T00:00:00Z" },
     "APS-Conecta/aps-common#9": { "state": "open", "created_at": "2026-07-01T00:00:00Z" }
   },
-  "drafts": {
+  "signs": {
     "APS-Conecta/buscador-documental#30": {
       "closedByPullRequestsReferences": { "nodes": [{ "number": 40, "headRefOid": "abc1234def5678abc1234def5678abc1234def56" }] },
       "comments": { "nodes": [{ "body": "Pipeline sign: approved\n\nAPS-Conecta/buscador-documental#30 at head `abc1234`." }] }
