@@ -209,7 +209,10 @@ function fakeGh(fx) {
 
 export async function selfTest() {
   const gh = fakeGh(JSON.parse(await readFile(FIXTURE, 'utf8')))
-  const table = await loadTable()
+  // The real table, with buscador-documental pinned to drafts: the drafts cases don't follow its live mode.
+  const real = await loadTable()
+  const bd = { ...real.repos['buscador-documental'], mode: 'drafts' }
+  const table = { ...real, repos: { ...real.repos, 'buscador-documental': bd } }
   const run = (opts = {}) => buildQueue({ gh, table: { ...table, laneCap: 5 }, ...opts })
   const reasons = q => Object.fromEntries(q.skipped.map(s => [s.ticket, s.reason]))
   const all = await run()
@@ -226,7 +229,7 @@ export async function selfTest() {
   assert.ok(queued.includes('APS-Conecta/farmacia#3'), 'closed native blockers win over an open body line')
   assert.ok(queued.includes('APS-Conecta/farmacia#6'), 'a closed Blocked by line holds nothing')
 
-  // The table's starting modes: territorio skip, buscador-documental drafts; a repo outside it is skipped.
+  // territorio skip, buscador-documental drafts (pinned above); a repo outside the table is skipped.
   assert.equal(why['APS-Conecta/territorio#20'], 'repo mode skip')
   assert.equal(why['APS-Conecta/pwm#1'], 'repo not in repos.json')
   assert.deepEqual(all.frontier.find(f => f.ticket === 'APS-Conecta/buscador-documental#31'),
