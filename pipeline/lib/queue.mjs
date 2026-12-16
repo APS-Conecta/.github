@@ -11,7 +11,7 @@
 // To change how a repo is treated, change its "mode" there in a PR on this repo. A repo missing from it is skipped.
 //
 // Frontier: open issues labelled ready-for-agent across the org, minus, each with its reason: specs (sub-issues, or a
-// "Spec:" title); tickets a live run claims (the driver passes `claimed`); tickets with an open blocker (native
+// "Spec:" title); tickets a live run claims (`claimed`: the driver's claims()); tickets with an open blocker (native
 // dependencies; the body's "Blocked by" line or section only when there are none); a drafts ticket whose open closing
 // PR a "Pipeline sign: approved" ticket comment names by its head sha (first 7 characters).
 // Order: kind, then the spec's age (a ticket without one counts its own), then the ticket's age, since to-tickets
@@ -28,6 +28,7 @@ import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { readFile } from 'node:fs/promises'
 import { promisify } from 'node:util'
+import { claims } from './driver.mjs'
 
 const exec = promisify(execFile)
 const ORG = 'APS-Conecta'
@@ -144,7 +145,7 @@ export async function buildQueue({ gh: api = gh, table, narrow = [], claimed = n
 
 export const commands = {
   async queue(args) {
-    console.log(JSON.stringify(await buildQueue({ narrow: args }), null, 2))
+    console.log(JSON.stringify(await buildQueue({ narrow: args, claimed: claims() }), null, 2))
     return 0
   },
 }
