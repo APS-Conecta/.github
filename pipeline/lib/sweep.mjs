@@ -10,7 +10,7 @@
 //     tickets and drafts repos are swept. Splits them into batches of N (default 10), by repo and number. --plan prints
 //     {batches, skipped} and starts nothing. Otherwise it clones each repo's default branch from the org mirror into
 //     $APS_PIPELINE_WORK/sweep/<repo> (a local clone: hard links, no network), then starts one pi run of
-//     pi/sweep.workflow.js per batch through the driver, at most laneCap at a time. A run checks its tickets one at a
+//     pi/sweep.workflow.js per batch through the driver, at most the lane cap at a time. A run checks its tickets one at a
 //     time, so the sweep's GLM load fits the lanes. Each run's driver ticket is the tracking issue #17, since a batch
 //     has no one ticket. It waits for the runs (a stale one is stopped; after a GLM limit no batch starts) and prints
 //     {runs, left, skipped}; left lists the tickets of the batches it did not start.
@@ -34,9 +34,10 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import { readFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
-import vm from 'node:vm'
-import { output, start, status, stop, work } from './driver.mjs'
-import { gh as realGh, loadTable, readyTickets, unworkable } from './queue.mjs'
+import { AGENT, output, start, status, stop, usage, work } from './driver.mjs'
+import { gh as realGh, laneCap, loadTable, readyTickets, unworkable } from './queue.mjs'
+import { checkRecord, parseRef, TOKEN_KEYS } from './record.mjs'
+import { runWorkflow, setEnv } from './test-kit.mjs'
 
 const TRACKING = 'APS-Conecta/.github#17'
 const BATCH = 10
@@ -48,26 +49,23 @@ const RUNS_FIXTURE = new URL('../../tests/pipeline/sweep/runs.json', import.meta
 export const VERDICTS = ['valid', 'done', 'outdated', 'needs_triage']
 const str = v => typeof v === 'string'
 const FIELDS = {
-  ticket: v => str(v) && /^[\w.-]+\/[\w.-]+#\d+$/.test(v),
+  ticket: v => str(v) && !!parseRef(v),
   verdict: v => VERDICTS.includes(v),
   evidence: str,
   touches: str,
   note: str,
 }
 const PROOF = /^([0-9a-f]{7,40}:[^:\s]+:\d+(-\d+)?|https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/(pull\/\d+|commit\/[0-9a-f]{7,40}))$/
+const proofs = r => str(r.evidence) ? r.evidence.split(/[\s,;]+/).filter(Boolean) : []
+const RULES = [
+  r => ['valid', 'done', 'outdated'].includes(r.verdict) && !(proofs(r).length && proofs(r).every(p => PROOF.test(p)))
+    && `${r.verdict} needs evidence: sha:path:line or a PR or commit URL`,
+  r => r.verdict === 'valid' && !/^Touches:\s*\S/.test(r.touches) && 'valid needs a Touches line',
+  r => r.verdict === 'needs_triage' && !r.note?.trim() && 'needs_triage needs a note',
+]
 
-// Checks one sweep record (record.mjs's style): one error that lists every problem; returns the record.
-export function validate(record) {
-  const r = record ?? {}
-  const problems = Object.keys(FIELDS).filter(k => !FIELDS[k](r[k])).map(k => `${k}: ${JSON.stringify(r[k])}`)
-  const proofs = str(r.evidence) ? r.evidence.split(/[\s,;]+/).filter(Boolean) : []
-  if (['valid', 'done', 'outdated'].includes(r.verdict) && !(proofs.length && proofs.every(p => PROOF.test(p))))
-    problems.push(`${r.verdict} needs evidence: sha:path:line or a PR or commit URL`)
-  if (r.verdict === 'valid' && !/^Touches:\s*\S/.test(r.touches)) problems.push('valid needs a Touches line')
-  if (r.verdict === 'needs_triage' && !r.note?.trim()) problems.push('needs_triage needs a note')
-  if (problems.length) throw new Error(`invalid sweep record: ${problems.join('; ')}`)
-  return record
-}
+// Checks one sweep record, as record.mjs checks a result record; returns it.
+export const validate = record => checkRecord('sweep record', record, FIELDS, RULES)
 
 // The tickets to sweep, in batches of `batch` by repo and number, and the ready tickets left out, with the reason.
 export async function planSweep({ gh = realGh, table, narrow = [], before, batch }) {
@@ -77,7 +75,7 @@ export async function planSweep({ gh = realGh, table, narrow = [], before, batch
     if (reason) skipped.push({ ticket: t.ref, reason }); else tickets.push(t)
   }
   const list = tickets.sort((a, b) => a.repo.localeCompare(b.repo) || a.number - b.number)
-    .map(t => ({ ticket: t.ref, repo: t.repo, title: t.title }))
+    .map(t => ({ ticket: t.ref, ...parseRef(t.ref), title: t.title }))
   const batches = []
   for (let i = 0; i < list.length; i += batch) batches.push(list.slice(i, i + batch))
   return { batches, skipped }
@@ -118,19 +116,20 @@ export function report(runs) {
   const records = [...new Map(all.map(r => [r.ticket, r])).values()]
   const counts = Object.fromEntries(VERDICTS.map(v => [v, records.filter(r => r.verdict === v).length]))
   const sum = f => runs.reduce((n, o) => n + f(o), 0)
-  const tokens = Object.fromEntries(['input', 'output', 'cacheRead', 'cacheWrite'].map(k => [k, sum(o => o.tokens[k])]))
+  const tokens = Object.fromEntries(TOKEN_KEYS.map(k => [k, sum(o => o.tokens[k])]))
   return { records, counts, tokens, toolCalls: sum(o => o.toolCalls),
     runs: runs.map(({ run, brief, failure, tokens, toolCalls }) => ({ run, tickets: brief.tickets.length, failure, tokens, toolCalls })) }
 }
 
-// The report as the one #17 comment's body.
+// The report as the one #17 comment's body: the checked fields and the driver's run reasons. GLM's notes are model
+// prose and stay out (rules.md, rule 9); Claude reads them in the JSON report.
 export function markdown({ records, counts, tokens, toolCalls, runs }) {
   const cell = s => String(s).replace(/\s+/g, ' ').replaceAll('|', '\\|')
   return [`Pipeline sweep: ${records.length} tickets · ${VERDICTS.map(v => `${counts[v]} ${v.replace('_', ' ')}`).join(', ')}`,
     `GLM ${tokens.input} in / ${tokens.output} out tokens, ${toolCalls} tool calls`,
     `Runs: ${runs.map(r => r.run + (r.failure ? ` (${r.failure.outcome}: ${cell(r.failure.reason)})` : '')).join('; ')}`,
-    '', '| Ticket | Verdict | Evidence | Touches line · note |', '| --- | --- | --- | --- |',
-    ...records.map(r => `| ${r.ticket} | ${r.verdict} | ${cell(r.evidence)} | ${cell([r.touches, r.note].filter(Boolean).join(' · '))} |`),
+    '', '| Ticket | Verdict | Evidence | Touches line |', '| --- | --- | --- | --- |',
+    ...records.map(r => `| ${r.ticket} | ${r.verdict} | ${cell(r.evidence)} | ${cell(r.touches)} |`),
   ].join('\n') + '\n'
 }
 
@@ -162,7 +161,6 @@ function options(args) {
   return Number.isInteger(o.batch) && o.batch > 0 && /^\d{4}-\d{2}-\d{2}$/.test(o.before) ? o : null
 }
 
-const usage = use => { console.error(`usage: aps-pipeline.mjs ${use}`); return 2 }
 export const commands = {
   async sweep(args) {
     const o = options(args)
@@ -184,7 +182,7 @@ export const commands = {
       return id
     }
     const pause = () => new Promise(r => setTimeout(r, POLL_MS))
-    const done = await drive(plan.batches, table.laneCap, { start: run, status, stop, pause })
+    const done = await drive(plan.batches, laneCap(table), { start: run, status, stop, pause })
     console.log(JSON.stringify({ ...done, skipped: plan.skipped }, null, 2))
     return 0
   },
@@ -213,7 +211,8 @@ export async function selfTest() {
   assert.deepEqual(Object.fromEntries(plan.skipped.map(s => [s.ticket.replace('APS-Conecta/', ''), s.reason])), {
     'farmacia#1': 'spec', 'documentation#51': 'spec', 'territorio#20': 'repo mode skip', 'pwm#1': 'repo not in repos.json',
     'farmacia#4': 'created on or after 2026-11-01' })
-  assert.deepEqual(plan.batches[0][0], { ticket: 'APS-Conecta/aps-common#11', repo: 'aps-common', title: 'refactor: tidy fold helpers' })
+  assert.deepEqual(plan.batches[0][0], { ticket: 'APS-Conecta/aps-common#11', owner: 'APS-Conecta', repo: 'aps-common', number: 11,
+    title: 'refactor: tidy fold helpers' })
 
   // A repo or ticket list narrows it, as it narrows the queue.
   const docs = await planSweep({ gh, table, narrow: ['documentation'], before: '2026-12-16', batch: 5 })
@@ -227,8 +226,8 @@ export async function selfTest() {
   validate({ ...valid, verdict: 'outdated', touches: '', evidence: 'https://github.com/APS-Conecta/aps-common/commit/0822bc269edd' })
   validate({ ticket: valid.ticket, verdict: 'needs_triage', evidence: '', touches: '', note: 'Two designs, no pick.' })
   const bad = (record, want) => assert.throws(() => validate(record), want)
-  bad({ ...valid, verdict: 'maybe', ticket: 'aps-common#26' }, /^Error: invalid sweep record: ticket: "aps-common#26"; verdict: "maybe"$/)
-  bad({ ...valid, note: undefined }, /note: undefined/)
+  bad({ ...valid, verdict: 'maybe', ticket: 'aps-common#26' }, /^Error: invalid sweep record: ticket; verdict$/)
+  bad({ ...valid, note: undefined }, /^Error: invalid sweep record: note$/)
   bad({ ...valid, verdict: 'done', evidence: 'see lib/fold.js' }, /done needs evidence: sha:path:line or a PR or commit URL/)
   bad({ ...valid, verdict: 'outdated', evidence: '' }, /outdated needs evidence/)
   bad({ ...valid, touches: 'lib/fold.js' }, /valid needs a Touches line/)
@@ -248,18 +247,19 @@ export async function selfTest() {
     { input: 31000, output: 4100, cacheRead: 1000, cacheWrite: 0 }, 53])
   assert.deepEqual(rep.runs.map(r => [r.run, r.tickets, r.failure]), [['github-17-20261216120000-aaaa', 4, null],
     ['github-17-20261216120001-bbbb', 2, runs[1].failure]])
+  // The #17 comment holds no model prose: GLM's notes stay in the JSON report, for Claude to read.
   assert.equal(markdown(rep), `Pipeline sweep: 6 tickets · 1 valid, 1 done, 0 outdated, 4 needs triage
 GLM 31000 in / 4100 out tokens, 53 tool calls
 Runs: github-17-20261216120000-aaaa; github-17-20261216120001-bbbb (limit: GLM limit: 429: {"code":"1308","message":"Usage limit reached for 5 hour. Your limit will reset at 2026-12-16 18:00:00"})
 
-| Ticket | Verdict | Evidence | Touches line · note |
+| Ticket | Verdict | Evidence | Touches line |
 | --- | --- | --- | --- |
-| APS-Conecta/aps-common#11 | valid | 0822bc2:lib/fold.js:12-14 | Touches: lib/fold.js, tests/fold.test.js · fold() still keeps the \\| BOM. |
-| APS-Conecta/aps-common#12 | done | https://github.com/APS-Conecta/aps-common/pull/31 | slug() folds ñ since PR #31. |
-| APS-Conecta/aps-common#14 | needs_triage |  | invalid sweep record: outdated needs evidence: sha:path:line or a PR or commit URL |
-| APS-Conecta/documentation#50 | needs_triage |  | sweep agent failed |
-| APS-Conecta/farmacia#2 | needs_triage |  | sweep run failed: github-17-20261216120001-bbbb (limit) |
-| APS-Conecta/farmacia#3 | needs_triage |  | sweep run failed: github-17-20261216120001-bbbb (limit) |
+| APS-Conecta/aps-common#11 | valid | 0822bc2:lib/fold.js:12-14 | Touches: lib/fold.js, tests/fold.test.js |
+| APS-Conecta/aps-common#12 | done | https://github.com/APS-Conecta/aps-common/pull/31 |  |
+| APS-Conecta/aps-common#14 | needs_triage |  |  |
+| APS-Conecta/documentation#50 | needs_triage |  |  |
+| APS-Conecta/farmacia#2 | needs_triage |  |  |
+| APS-Conecta/farmacia#3 | needs_triage |  |  |
 `)
 
   // A ticket swept again (a later run) keeps its last record, in its first place.
@@ -282,27 +282,26 @@ Runs: github-17-20261216120000-aaaa; github-17-20261216120001-bbbb (limit: GLM l
   assert.deepEqual(await drive(batches, 2, io), { runs: ['r1', 'r2', 'r3', 'r4'], left: ['APS-Conecta/farmacia#5'] })
   assert.deepEqual([most, stopped, poll], [2, ['r2'], 4])
 
-  // The sweep run, as pi's workflow tool runs it (meta's export stripped, the body in an async function): one aps-worker
-  // agent per ticket, one at a time; an agent with no result gives needs_triage, "sweep agent failed".
-  const calls = [], answer = { verdict: 'valid', evidence: '0822bc2:lib/fold.js:12', touches: 'Touches: lib/fold.js', note: 'Still missing.' }
-  const ctx = vm.createContext({ log: () => {}, phase: () => {},
-    args: { ticket: TRACKING, run: 'github-17-x', brief: JSON.stringify({ graph: '/graph/graph.json', tickets: runs[0].brief.tickets.slice(0, 2) }) },
-    agent: async (prompt, opts) => { calls.push({ prompt, opts }); return calls.length === 1 ? answer : null } })
-  const source = (await readFile(WORKFLOW, 'utf8')).replace(/^export const meta\b/m, 'const meta')
-  const swept = JSON.parse(JSON.stringify(await vm.runInContext(`(async () => {\n${source}\n})()`, ctx)))
+  // The sweep run, as pi's workflow tool runs it (./test-kit.mjs): one aps-worker agent per ticket, one at a time; an
+  // agent with no result gives needs_triage, "sweep agent failed".
+  const answer = { verdict: 'valid', evidence: '0822bc2:lib/fold.js:12', touches: 'Touches: lib/fold.js', note: 'Still missing.' }
+  const brief = JSON.stringify({ graph: '/graph/graph.json', tickets: runs[0].brief.tickets.slice(0, 2) })
+  const args = { ticket: TRACKING, run: 'github-17-x', agent: { ...AGENT, model: 'zai/model-under-test' }, brief }
+  const { result: swept, calls } = await runWorkflow(WORKFLOW, args, opts => opts.label === 'sweep aps-common#11' ? answer : null)
+  const source = await readFile(WORKFLOW, 'utf8')
   assert.deepEqual(swept, [{ ticket: 'APS-Conecta/aps-common#11', ...answer },
     { ticket: 'APS-Conecta/aps-common#12', verdict: 'needs_triage', evidence: '', touches: '', note: 'sweep agent failed' }])
   swept.forEach(validate)
   const { schema, ...opts } = JSON.parse(JSON.stringify(calls[0].opts))
   assert.deepEqual([opts, schema.required, schema.properties.verdict.enum], [{ label: 'sweep aps-common#11', phase: 'Sweep',
-    agentType: 'aps-worker', model: 'zai/glm-5.3', effort: 'high' }, ['verdict', 'evidence', 'touches', 'note'], VERDICTS])
+    agentType: 'aps-worker', model: 'zai/model-under-test', effort: 'max' }, ['verdict', 'evidence', 'touches', 'note'], VERDICTS])
+  assert.doesNotMatch(source, /zai\/|glm-\d|\/\^\(/i, 'a model name or a ref parser: the driver and the brief carry them')
   for (const want of ['gh issue view 12 -R APS-Conecta/aps-common --comments', '/work/sweep/aps-common, a clone of the repo\'s default '
     + 'branch at 0822bc269edd28613d469e7528b8f90f3cad2907', 'graphify query "<question>" --graph /graph/graph.json', '`0822bc2:<path>:<line>`'])
     assert.ok(calls[1].prompt.includes(want), `the sweep brief names ${want}`)
 
   // sweep-report reads an ended run's RESULT and brief through the driver.
-  const tmp = mkdtempSync(join(tmpdir(), 'aps-sweep-')), saved = process.env.APS_PIPELINE_RUNS
-  process.env.APS_PIPELINE_RUNS = tmp
+  const tmp = mkdtempSync(join(tmpdir(), 'aps-sweep-')), restore = setEnv({ APS_PIPELINE_RUNS: tmp })
   try {
     const id = 'github-17-20261216130000-cccc', d = join(tmp, id), record = fixtureValue[1]
     mkdirSync(join(d, 'sessions'), { recursive: true })
@@ -315,7 +314,7 @@ Runs: github-17-20261216120000-aaaa; github-17-20261216120001-bbbb (limit: GLM l
     const read = report(gather([id]))
     assert.deepEqual([read.records, read.runs[0].failure, read.toolCalls], [[record], null, 7])
   } finally {
-    if (saved === undefined) delete process.env.APS_PIPELINE_RUNS; else process.env.APS_PIPELINE_RUNS = saved
+    restore()
     rmSync(tmp, { recursive: true, force: true })
   }
 }

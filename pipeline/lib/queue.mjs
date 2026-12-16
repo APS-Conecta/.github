@@ -1,28 +1,36 @@
 // SPDX-FileCopyrightText: 2026 APS Conecta
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// queue [repo | spec | ticket ...]: the ready frontier and the lane plan, as JSON (APS-Conecta/.github#58):
-//   {frontier: [{ticket, title, kind, spec, mode, merge, lock, touches}], lanes: [ticket], skipped: [{ticket, reason}]}
+// queue [repo | spec | ticket ...] [--hold <ticket,...>]: the ready frontier and the lane plan, as JSON
+// (APS-Conecta/.github#58):
+//   {frontier: [{ticket, title, kind, spec, mode, merge, lock, touches}], running: [ticket], lanes: [ticket],
+//    signed: [{ticket, pr}], skipped: [{ticket, reason}]}
 // An argument narrows the queue: a repo (`farmacia`) or refs (`farmacia#3`, `APS-Conecta/farmacia#3`, comma or space
-// separated); a ref keeps that ticket and the tickets whose spec it is.
+// separated); a ref keeps that ticket and the tickets whose spec it is. --hold lists the tickets the coordinator holds
+// (a question waiting for its answer, a limit pause): skipped, and they hold no lane.
 //
 // Repo table, ../repos.json: each repo's mode (auto: worked and merged; drafts: worked to a signed draft PR; skip: not
-// worked), merge method (squash | merge | rebase) and instance lock name, plus laneCap (1 for the pilot, 5 after it).
+// worked), merge method (squash | merge | rebase) and instance lock name, plus laneCap (1 for the pilot, 5 after it;
+// never more than 5).
 // To change how a repo is treated, change its "mode" there in a PR on this repo. A repo missing from it is skipped.
 //
-// Frontier: open issues labelled ready-for-agent across the org, minus, each with its reason: specs (sub-issues, or a
-// "Spec:" title); tickets a live run claims (`claimed`: the driver's claims()); tickets with an open blocker (native
-// dependencies; the body's "Blocked by" line or section only when there are none); a drafts ticket whose open closing
-// PR a "Pipeline sign: approved" ticket comment names by its head sha (first 7 characters).
+// Frontier: open issues labelled ready-for-agent across the org (a claim keeps the label), minus, each with its reason:
+// specs (sub-issues, or a "Spec:" title); tickets a live run claims (`claimed`: the driver's claims()) or the
+// coordinator holds; tickets with an open blocker (native dependencies; the body's "Blocked by" line or section only
+// when there are none); a drafts ticket whose open closing PR a "Pipeline sign: approved" ticket comment names by its
+// head sha (first 7 characters).
 // Order: kind, then the spec's age (a ticket without one counts its own), then the ticket's age, since to-tickets
 // publishes tickets in blocked-by order. Kind: the label bug, enhancement or documentation; else the title's
 // Conventional prefix: fix or bug -> bug, docs -> docs, anything else -> enhancement.
 //
 // Touches line: one body line `Touches: <entry>, <entry>, ...` (bold, a list marker and backticks allowed), each entry
 // a repo path or a named area, e.g. `Touches: lib/Export/, src/export.js, the CSV dialect`. An entry covers itself and
-// everything under it; a glob covers what starts with the text before its first `*`. Lanes take the frontier in order,
-// up to laneCap; two tickets of one repo share them only when both have the line, no entry of one covers an entry of
-// the other, and neither names a serialized file (CHANGELOG, migrations, release metadata, lockfiles).
+// everything under it; a glob covers what starts with the text before its first `*`.
+// Lanes: the claimed tickets are `running` and hold lanes; new `lanes` take the frontier in order while running plus
+// new stay within the cap. Two tickets of one repo, running or new, share the lanes only when both have the line, no
+// entry of one covers an entry of the other, and neither names a serialized file (CHANGELOG, migrations, release
+// metadata, lockfiles). A lane ticket whose open closing PR is signed on its head goes to `signed` instead (the
+// coordinator's last look), and the next ticket takes the lane.
 
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
@@ -95,19 +103,31 @@ const SIGNS = `query($owner: String!, $name: String!, $number: Int!) { repositor
 
 // The open PR closing the ticket that a "Pipeline sign: approved" ticket comment names by its head sha.
 async function signedPr(api, t) {
+  if (t.signed !== undefined) return t.signed
   const { data } = await api('graphql', { fields: { query: SIGNS, owner: ORG, name: t.repo, number: t.number } })
   const { closedByPullRequestsReferences: prs, comments } = data.repository.issue
   const signs = comments.nodes.map(c => c.body).filter(b => b.startsWith('Pipeline sign: approved'))
-  return prs.nodes.find(p => signs.some(b => b.includes(p.headRefOid.slice(0, 7))))?.number
+  t.signed = prs.nodes.find(p => signs.some(b => b.includes(p.headRefOid.slice(0, 7))))?.number ?? null
+  return t.signed
 }
 
 export const loadTable = async () => JSON.parse(await readFile(TABLE, 'utf8'))
+export const laneCap = table => Math.min(table.laneCap, 5)
+
+// Repos and refs, comma or space separated, in full: `farmacia#3` -> `APS-Conecta/farmacia#3`, a repo by its name.
+const refs = args => args.flatMap(a => a.split(',')).filter(Boolean)
+  .map(a => a.includes('#') ? (a.includes('/') ? a : `${ORG}/${a}`) : a.replace(`${ORG}/`, ''))
+
+export function queueOptions(args) {
+  const narrow = [], held = new Set()
+  for (let i = 0; i < args.length; i++) if (args[i] === '--hold') refs([args[++i] ?? '']).forEach(r => held.add(r)); else narrow.push(args[i])
+  return { narrow, held }
+}
 
 // Open ready-for-agent issues across the org, as tickets, narrowed by a repo or refs (see the header).
 export async function readyTickets(api = gh, narrow = []) {
   const q = `org:${ORG} label:ready-for-agent is:open is:issue archived:false`
-  const only = narrow.flatMap(a => a.split(',')).filter(Boolean)
-    .map(a => a.includes('#') ? (a.includes('/') ? a : `${ORG}/${a}`) : a.replace(`${ORG}/`, ''))
+  const only = refs(narrow)
   return (await api('search/issues', { fields: { q, per_page: 100 }, paginate: true })).flatMap(p => p.items).map(ticket)
     .filter(t => !only.length || only.some(a => a === t.repo || a === t.ref || a === t.spec))
 }
@@ -116,7 +136,7 @@ export async function readyTickets(api = gh, narrow = []) {
 export const unworkable = (t, table) => !table.repos[t.repo] ? 'repo not in repos.json'
   : table.repos[t.repo].mode === 'skip' ? 'repo mode skip' : t.subIssues || /^spec:/i.test(t.title) ? 'spec' : null
 
-export async function buildQueue({ gh: api = gh, table, narrow = [], claimed = new Set() } = {}) {
+export async function buildQueue({ gh: api = gh, table, narrow = [], claimed = new Set(), held = new Set() } = {}) {
   table ??= await loadTable()
   const tickets = await readyTickets(api, narrow)
   const seen = new Map(tickets.map(t => [t.ref, { state: 'open', created_at: t.created }]))
@@ -129,6 +149,7 @@ export async function buildQueue({ gh: api = gh, table, narrow = [], claimed = n
     if (never) return never
     const repo = table.repos[t.repo]
     if (claimed.has(t.ref)) return 'claimed by a live run'
+    if (held.has(t.ref)) return 'held by the coordinator'
     if (t.native.total_blocked_by) {
       if (t.native.blocked_by) return `blocked by native dependencies (${t.native.blocked_by} open)`
     } else for (const b of blockedByLine(t)) if ((await issue(b)).state !== 'closed') return `blocked by ${b} (Blocked by line)`
@@ -144,31 +165,43 @@ export async function buildQueue({ gh: api = gh, table, narrow = [], claimed = n
     t.rank = [KINDS.indexOf(t.kind), t.spec ? (await issue(t.spec)).created_at : t.created, t.created, t.ref]
   }))
   frontier.sort((a, b) => { const i = a.rank.findIndex((x, j) => x !== b.rank[j]); return i < 0 ? 0 : a.rank[i] < b.rank[i] ? -1 : 1 })
-  const lanes = []
-  for (const t of frontier) if (lanes.length < table.laneCap && lanes.every(u => u.repo !== t.repo || apart(t, u))) lanes.push(t)
+  const running = await Promise.all([...claimed].map(async ref => {
+    const t = tickets.find(x => x.ref === ref) ?? ticket(await api(`repos/${ref.replace('#', '/issues/')}`))
+    return { ...t, touches: touches(t) }
+  }))
+  const lanes = [], signed = []
+  for (const t of frontier) {
+    if (running.length + lanes.length >= laneCap(table)) break
+    if (![...running, ...lanes].every(u => u.repo !== t.repo || apart(t, u))) continue
+    const pr = await signedPr(api, t)
+    if (pr) signed.push({ ticket: t.ref, pr }); else lanes.push(t)
+  }
   return {
     frontier: frontier.map(({ ref, title, kind, spec, repo, touches }) => ({ ticket: ref, title, kind, spec, ...table.repos[repo], touches })),
+    running: running.map(t => t.ref),
     lanes: lanes.map(t => t.ref),
+    signed,
     skipped,
   }
 }
 
 export const commands = {
   async queue(args) {
-    console.log(JSON.stringify(await buildQueue({ narrow: args, claimed: claims() }), null, 2))
+    console.log(JSON.stringify(await buildQueue({ ...queueOptions(args), claimed: claims() }), null, 2))
     return 0
   },
 }
 
-// The fixture stands in for gh: the search, single issues, and the drafts GraphQL read.
+// The fixture stands in for gh: the search, single issues (a searched one too), and the signs GraphQL read.
 function fakeGh(fx) {
   return async (path, { fields = {} } = {}) => {
     if (path === 'search/issues') return [{ items: fx.search }]
     const m = path.match(/^repos\/(.+)\/issues\/(\d+)$/)
-    if (m && fx.issues[`${m[1]}#${m[2]}`]) return fx.issues[`${m[1]}#${m[2]}`]
+    const hit = m && (fx.issues[`${m[1]}#${m[2]}`] || fx.search.find(i => i.repository_url.endsWith(`/repos/${m[1]}`) && i.number === +m[2]))
+    if (hit) return hit
     if (path === 'graphql') {
       const empty = { closedByPullRequestsReferences: { nodes: [] }, comments: { nodes: [] } }
-      return { data: { repository: { issue: fx.drafts[`${fields.owner}/${fields.name}#${fields.number}`] || empty } } }
+      return { data: { repository: { issue: fx.signs[`${fields.owner}/${fields.name}#${fields.number}`] || empty } } }
     }
     throw new Error(`unexpected gh call: ${path}`)
   }
@@ -221,8 +254,32 @@ export async function selfTest() {
     { 'APS-Conecta/farmacia#1': 'spec', 'APS-Conecta/farmacia#2': 'blocked by native dependencies (1 open)' }])
   assert.deepEqual(await only(['documentation#50,farmacia#4']), [['APS-Conecta/farmacia#4', 'APS-Conecta/documentation#50'], {}])
 
-  // A ticket a live run claims (the driver supplies the set) is held.
-  const claimed = await run({ claimed: new Set(['APS-Conecta/farmacia#4']) })
-  assert.equal(reasons(claimed)['APS-Conecta/farmacia#4'], 'claimed by a live run')
-  assert.ok(!claimed.frontier.some(f => f.ticket === 'APS-Conecta/farmacia#4'))
+  // A ticket a live run claims (the driver supplies the set) keeps ready-for-agent, so the search still finds it: it
+  // is skipped, and it holds a lane. farmacia#10 overlaps the running farmacia#3 (lib/Export/), so it waits; running
+  // plus new lanes stay within the cap.
+  const claimed = await run({ claimed: new Set(['APS-Conecta/farmacia#3']) })
+  assert.equal(reasons(claimed)['APS-Conecta/farmacia#3'], 'claimed by a live run')
+  assert.ok(!claimed.frontier.some(f => f.ticket === 'APS-Conecta/farmacia#3'))
+  assert.deepEqual([claimed.running, claimed.lanes], [['APS-Conecta/farmacia#3'],
+    ['aps-common#14', 'farmacia#4', 'aps-common#12', 'buscador-documental#31'].map(r => `APS-Conecta/${r}`)])
+  // A running ticket outside the narrowed queue still counts against the cap.
+  const narrowed = await buildQueue({ gh, table: { ...table, laneCap: 2 }, narrow: ['aps-common'], claimed: new Set(['APS-Conecta/farmacia#4']) })
+  assert.deepEqual([narrowed.running, narrowed.lanes], [['APS-Conecta/farmacia#4'], ['APS-Conecta/aps-common#14']])
+
+  // The cap is repos.json's laneCap, never more than 5.
+  assert.equal((await buildQueue({ gh, table: { ...table, laneCap: 9 } })).lanes.length, 5)
+
+  // A ticket the coordinator holds (a question waiting for its answer, a limit pause) is skipped and holds no lane.
+  const held = await run({ held: new Set(['APS-Conecta/farmacia#4']) })
+  assert.equal(reasons(held)['APS-Conecta/farmacia#4'], 'held by the coordinator')
+  assert.deepEqual(queueOptions(['farmacia', '--hold', 'farmacia#4,APS-Conecta/aps-common#12', '--hold', 'ia#3']),
+    { narrow: ['farmacia'], held: new Set(['APS-Conecta/farmacia#4', 'APS-Conecta/aps-common#12', 'APS-Conecta/ia#3']) })
+
+  // An auto ticket whose open PR carries the sign on its head takes no lane: it is listed in signed, for the
+  // coordinator's last look (it kept ready-for-agent, so the search finds it), and the next ticket takes the lane.
+  const signs = JSON.parse(await readFile(FIXTURE, 'utf8'))
+  signs.signs['APS-Conecta/aps-common#12'] = signs.signs['APS-Conecta/buscador-documental#30']
+  const signed = await buildQueue({ gh: fakeGh(signs), table: { ...table, laneCap: 5 } })
+  assert.deepEqual([signed.signed, signed.lanes], [[{ ticket: 'APS-Conecta/aps-common#12', pr: 40 }],
+    ['aps-common#14', 'farmacia#4', 'farmacia#3', 'buscador-documental#31', 'documentation#50'].map(r => `APS-Conecta/${r}`)])
 }

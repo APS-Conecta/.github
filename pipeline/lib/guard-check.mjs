@@ -7,7 +7,7 @@
 
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import guard from '../pi/guard.mjs'
@@ -72,9 +72,23 @@ const cases = ({ feat, onMain }) => {
     sh('block', 'gh api repos/APS-Conecta/ia/git/refs -f ref=refs/tags/v1.0.0 -f sha=abc'),
     sh('block', 'gh workflow run app-release.yml -R APS-Conecta/ia'),
     sh('block', 'gh api repos/APS-Conecta/ia/actions/workflows/release.yml/dispatches -f ref=main'),
+    sh('block', 'gh workflow run "App release" -R APS-Conecta/ia --ref main'),
     sh('allow', 'git tag --list'),
     sh('allow', 'gh release view v1.0.0 -R APS-Conecta/ia'),
     sh('allow', 'gh workflow run ci.yml --ref feat/x'),
+    sh('allow', 'gh workflow run ci.yml --ref release-notes -f note=release'),
+    sh('allow', 'git push -u origin release-notes'),
+    // repository contents and refs through the API; GraphQL read from a file or stdin
+    sh('block', 'gh api -X PUT repos/APS-Conecta/ia/contents/README.md -f message=x -f content=eA== -f branch=main'),
+    sh('block', 'gh api --method DELETE repos/APS-Conecta/ia/contents/README.md -f message=x -f sha=abc'),
+    sh('block', 'gh api repos/APS-Conecta/ia/git/commits -f message=x -f tree=abc'),
+    sh('block', 'gh api -X PATCH repos/APS-Conecta/ia/git/refs/heads/main -f sha=abc -F force=true'),
+    sh('block', 'gh api graphql -F query=@merge.graphql -f id=x'),
+    sh('block', 'gh api graphql --input query.json'),
+    sh('block', 'gh api graphql -f query=\'mutation { mergePullRequest(input: {pullRequestId: "x"}) { clientMutationId } }\''),
+    sh('block', 'gh api graphql -f query=\'mutation { createCommitOnBranch(input: {}) { commit { oid } } }\''),
+    sh('allow', 'gh api repos/APS-Conecta/ia/contents/README.md -q .sha'),
+    sh('allow', 'gh api graphql -f query=\'query { viewer { login } }\''),
     // kill by pattern; kill <pid> stays allowed
     sh('block', 'pkill -f vite'),
     sh('block', 'killall node'),
@@ -102,7 +116,7 @@ const cases = ({ feat, onMain }) => {
     sh('allow', 'env CI=1 node --test'),
     sh('allow', 'gh auth status'),
     ['block', 'read', { path: '~/.pi/agent/auth.json' }],
-    ['block', 'read', { path: '/root/.pi/agent/mcp-auth.json' }],
+    ['block', 'read', { path: join(homedir(), '.pi', 'agent', 'mcp-auth.json') }],
     ['block', 'read', { path: '.env' }],
     ['block', 'grep', { pattern: 'TOKEN', path: '~' }],
     ['block', 'grep', { pattern: 'x', glob: '**/.env' }],

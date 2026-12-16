@@ -1,11 +1,9 @@
 // SPDX-FileCopyrightText: 2026 APS Conecta
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// Self-test of the ticket run (../pi/ticket.workflow.js, APS-Conecta/.github#61). The script runs the way pi's
-// workflow tool runs it: `export` stripped from meta, the body wrapped in an async function, in a vm context that
-// holds only pi's workflow globals, with Date.now and Math.random throwing. Stub agents answer by label with canned
-// results that must fit the schema each call sends, and every record passes ./record.mjs's check of the workflow's
-// part. Paths: ready (green and signed), question, parked after 3 rounds, a resume on a ruling file, a failed step and
+// Self-test of the ticket run (../pi/ticket.workflow.js, APS-Conecta/.github#61). The script runs as pi's workflow
+// tool runs it (./test-kit.mjs's runWorkflow). Stub agents answer by label with canned results that must fit the
+// schema each call sends, and every record passes ./record.mjs's check of the workflow's part. Paths: ready (green and signed), question, parked after 3 rounds, a resume on a ruling file, a failed step and
 // a bad brief. Static checks: no Claude-only call, no owner identity or box path, rules.md names every step. No
 // model, no network.
 
@@ -13,8 +11,9 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import vm from 'node:vm'
+import { AGENT } from './driver.mjs'
 import { validate } from './record.mjs'
+import { runWorkflow } from './test-kit.mjs'
 
 const SCRIPT = new URL('../pi/ticket.workflow.js', import.meta.url)
 const RULES = new URL('../rules.md', import.meta.url)
@@ -22,29 +21,9 @@ const RULES = new URL('../rules.md', import.meta.url)
 const OPTION_KEYS = new Set(['label', 'phase', 'agentType', 'model', 'effort', 'isolation', 'gate', 'resume', 'schema'])
 // The workflow's part of the result record (./record.mjs); the driver adds tokens, toolCalls and session.
 const RECORD = ['outcome', 'ticket', 'pr', 'sha', 'tier', 'rounds', 'ruling', 'reason', 'question']
+// A model no script names: the workflow takes the model from the driver's input.
+const MODEL = 'zai/model-under-test'
 const STEPS = ['Claim', 'Graph first', 'Resume', 'Test first', 'Static gates', 'Draft PR', 'CI', 'Review', 'Fix', 'Sign']
-
-// Runs the script with `answer(label)` as every agent's result; returns the record and the calls made.
-async function runTicket(source, args, answer) {
-  const calls = []
-  const ctx = vm.createContext({
-    args,
-    budget: { total: null, spent: () => 0, remaining: () => Infinity },
-    log: () => {},
-    phase: () => {},
-    agent: async (prompt, opts = {}) => {
-      calls.push({ prompt, opts })
-      return answer(opts.label) ?? null
-    },
-    parallel: thunks => Promise.all(thunks.map(t => Promise.resolve().then(t).catch(() => null))),
-    pipeline: () => { throw new Error('the ticket run uses no pipeline()') },
-    workflow: () => { throw new Error("workflow() is the driver's wrapper's, not the ticket run's") },
-  }, { codeGeneration: { strings: false, wasm: false } })
-  vm.runInContext("Date.now = Math.random = () => { throw new Error('unavailable in workflow scripts') }", ctx)
-  const body = source.replace(/^export const meta\b/m, 'const meta')
-  const record = await vm.runInContext(`(async () => {\n${body}\n})()`, ctx)
-  return { record: JSON.parse(JSON.stringify(record)), calls }
-}
 
 // The canned result fits the call's schema: every required field, of its type and enum.
 function fits(value, schema, where) {
@@ -59,9 +38,8 @@ function checkCalls(calls, answer, brief) {
   for (const { prompt, opts } of calls) {
     const extra = Object.keys(opts).filter(k => !OPTION_KEYS.has(k))
     assert.deepEqual(extra, [], `${opts.label}: options pi rejects`)
-    assert.equal(opts.agentType, 'aps-worker', `${opts.label}: agentType`)
-    assert.equal(opts.model, 'zai/glm-5.3', `${opts.label}: model`)
-    assert.equal(opts.effort, /^(ci-wait|body)|rerun$/.test(opts.label) ? 'high' : 'max', `${opts.label}: thinking`)
+    // Every agent is the driver's: aps-worker, the model the driver passes, max thinking (spec APS-Conecta/.github#57).
+    assert.deepEqual([opts.agentType, opts.model, opts.effort], ['aps-worker', MODEL, 'max'], `${opts.label}: agent`)
     assert.ok(opts.schema, `${opts.label}: schema`)
     assert.doesNotMatch(prompt, /undefined|\[object Object\]/, `${opts.label}: an empty slot in the brief`)
     assert.match(prompt, /## Every step\n\n- Task:/, `${opts.label}: the rules are inlined`)
@@ -88,10 +66,12 @@ export async function selfTest() {
   // The driver's input (lib/driver.mjs): the brief is the coordinator's, as rules.md § Brief lists it.
   const brief = 'Kind: enhancement; spec APS-Conecta/farmacia#1. Mode auto, merge squash, lock /work/locks/farmacia-instance.lock.\n'
     + 'Clone: /work/farmacia-5. Graph: /graph/graph.json.'
-  const args = { ticket: 'APS-Conecta/farmacia#5', brief, run: 'farmacia-5-p1', rules }
+  const args = { ticket: 'APS-Conecta/farmacia#5', owner: 'APS-Conecta', repo: 'farmacia', number: 5, brief, run: 'farmacia-5-p1',
+    rules, agent: { ...AGENT, model: MODEL } }
   const run = async (answers, extra = {}) => {
     const answer = label => answers[label]
-    const out = await runTicket(source, { ...args, ...extra }, answer)
+    const { result: record, calls } = await runWorkflow(SCRIPT, { ...args, ...extra }, opts => answer(opts.label))
+    const out = { record, calls }
     checkCalls(out.calls, answer, brief)
     assert.deepEqual(Object.keys(out.record), RECORD)
     validate(out.record, { workflow: true })
@@ -113,6 +93,9 @@ export async function selfTest() {
   assert.match(ok.brief('implement'), /^Skills \(read each SKILL\.md and follow it\): `graphify`, `tdd` for an enhancement, `diagnosing-bugs` for a bug .*, `ponytail` \(.*\), `pr` \(/m)
   for (const s of ['## Brief', '## Claim', '## Resume', '## Graph first', '## Test first', '## Static gates', '## Draft PR',
     '## Questions', '## Repo notes: farmacia']) assert.ok(ok.brief('implement').includes(`\n${s}\n`), s)
+  // The claim is a comment: the ticket keeps ready-for-agent, and the queue skips it while its run lives.
+  assert.match(ok.brief('implement'), /^4\. Claim: comment «Pipeline: started \(run <run id>\)\.» on the ticket\. Leave its ready-for-agent label/m)
+  assert.doesNotMatch(ok.brief('implement'), /remove-label ready-for-agent|hands the label back/)
   assert.ok(ok.brief('spec r1').includes('your worktree is /work/farmacia-5-spec.') && ok.brief('spec r1').includes('`code-review`'))
   assert.ok(ok.brief('ci-fix r1 1').includes('`diagnosing-bugs`') && ok.brief('fix r1').startsWith('In /work/farmacia-5 (branch feat/5-export'))
   // The sign reads every edit since the ruling, from the fixer's base: the ruled change and the CI fix.
@@ -146,12 +129,15 @@ export async function selfTest() {
   assert.deepEqual([d.record.outcome, d.record.pr, d.record.sha], ['parked', 7, h(1)])
   assert.match(d.record.reason, /^step "ci-wait implement 1" failed/)
 
-  // A bad brief (here, rules without § Brief) parks before any agent runs.
+  // A bad brief (here, rules without § Brief; input without the agent settings) parks before any agent runs.
   const b = await run({}, { rules: rules.replace('\n## Brief\n', '\n## Brief notes\n') })
   assert.deepEqual([b.labels, b.record.outcome, b.record.reason], [[], 'parked', 'bad brief: args.rules lacks Brief'])
+  const noAgent = await run({}, { agent: undefined })
+  assert.deepEqual([noAgent.labels, noAgent.record.reason], [[], 'bad brief: args lack the agent settings'])
 
   // No Claude-only call or mechanic is left, and nothing replays differently (pi's determinism rule).
   assert.doesNotMatch(source, /\bDate\.now\(|new Date\(\s*\)|Math\.random\(/, 'a call pi refuses (breaks resume)')
+  assert.doesNotMatch(source, /zai\/|glm-\d/i, 'a model name: the driver passes it')
   assert.doesNotMatch(source, /\bWorkflow\(|run_in_background|aps-tokens|Co-Authored-By|Generated with \[Claude|\b\d{5,} ?ms\b|timeout \d{5,}/,
     'a Claude-only call, trailer or millisecond timeout')
   // No owner identity or box path: no email, no home or root path, and no name of this repo's commit authors.
