@@ -30,6 +30,7 @@ jobs:
       - run: bash scripts/agent-rules.sh --self-test
       - run: bash scripts/voice-check.sh --self-test
       - run: bash scripts/rulesets.sh --self-test
+      - run: node pipeline/aps-pipeline.mjs --self-test
 
   lint:
     name: actionlint and zizmor
