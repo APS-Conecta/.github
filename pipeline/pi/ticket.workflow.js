@@ -8,7 +8,8 @@
 // prompt inlines the sections its step needs. Self-test: ../lib/workflow.mjs.
 //
 // args, the input the driver's wrapper bakes in (../lib/driver.mjs):
-//   ticket  'APS-Conecta/<repo>#<n>'
+//   ticket  'APS-Conecta/<repo>#<n>', and its parts: owner, repo, number
+//   agent   {agentType, model, effort}: every agent() call's, the driver's one setting
 //   brief   the coordinator's brief (markdown): what rules.md § Brief lists. Every agent reads it whole.
 //   run     the run id, for claim comments and scratch dir names
 //   rules   the text of ../rules.md
@@ -33,16 +34,12 @@ export const meta = {
 }
 
 const ORG = 'APS-Conecta'
-const AGENT = 'aps-worker'
-const MODEL = 'zai/glm-5.3'
-// Thinking (glm-5.3 has low, high and max): max to build and to judge, high to wait on CI and apply ruled body text.
-const BUILD = 'max', JUDGE = 'max', WAIT = 'high'
 const ROUNDS = 3
 const CI_FIXES = 2
 const TEST_SKILL = '`tdd` for an enhancement, `diagnosing-bugs` for a bug (the kind in your brief)'
 
 const A = args || {}
-const [, REPO, NUM] = /^APS-Conecta\/([\w.-]+)#(\d+)$/.exec(A.ticket || '') || []
+const REPO = A.owner === ORG ? A.repo : null
 const RULES = sections(A.rules || '', '## ')
 const S = { clone: null, pr: null, branch: null, head: null, tier: null, rounds: 0, reviewed: false }
 const rulings = []
@@ -67,8 +64,8 @@ const said = s => !!s && !/^\s*(none|no|n\/?a|null|false|nothing|-)?\s*\.?\s*$/i
 const numbered = xs => xs.map((x, i) => `${i + 1}. ${x}`).join('\n')
 const mainRed = n => `main is red: ${ORG}/${REPO}#${n}`
 
-async function run(label, phase, prompt, schema, effort) {
-  const r = await agent(prompt, { label, phase, schema, effort, agentType: AGENT, model: MODEL })
+async function run(label, phase, prompt, schema) {
+  const r = await agent(prompt, { label, phase, schema, ...A.agent })
   if (phase === 'Review' || phase === 'Sign') S.reviewed = true
   if (r == null) park(`step "${label}" failed: no result (the agent died, missed its schema or hit a limit)`)
   return r
@@ -179,12 +176,12 @@ ${rules('Every step')}`
 // CI: conflict first, then the waiter's blocking waits; a red goes to a CI fix, at most CI_FIXES times. Returns the fix count.
 async function ciGate(ph) {
   for (let k = 0; ; k++) {
-    const ci = await run(`ci-wait ${ph} ${k + 1}`, 'CI', waitPrompt(), CIW, WAIT)
+    const ci = await run(`ci-wait ${ph} ${k + 1}`, 'CI', waitPrompt(), CIW)
     S.head = ci.head || S.head
     if (ci.green) return k
     if (ci.pending) park(`CI still running after the waiter (${ph}): ${ci.summary}`)
     if (k === CI_FIXES) park(`CI red after ${CI_FIXES} fixes (${ph}): ${ci.failed.join('; ')}`)
-    const fx = await run(`ci-fix ${ph} ${k + 1}`, 'Fix', ciFixPrompt(ci), FIX, BUILD)
+    const fx = await run(`ci-fix ${ph} ${k + 1}`, 'Fix', ciFixPrompt(ci), FIX)
     if (fx.preexisting_ticket) park(mainRed(fx.preexisting_ticket))
     if (said(fx.blocked)) park(fx.blocked)
     noteEdit(fx.head_before, [`CI fix: ${fx.summary}`])
@@ -193,15 +190,15 @@ async function ciGate(ph) {
 }
 
 async function review(settled, round) {
-  if (S.tier !== 'full') return { review: await run(`review r${round}`, 'Review', reviewPrompt('review', settled), REVIEW, JUDGE) }
+  if (S.tier !== 'full') return { review: await run(`review r${round}`, 'Review', reviewPrompt('review', settled), REVIEW) }
   const [standards, spec] = await parallel(['standards', 'spec'].map(axis =>
-    settle(() => run(`${axis} r${round}`, 'Review', reviewPrompt(axis, settled), REVIEW, JUDGE))))
+    settle(() => run(`${axis} r${round}`, 'Review', reviewPrompt(axis, settled), REVIEW))))
   rethrow(standards, spec)
   return { standards, spec }
 }
 
 async function rule(label, reports, settled, round) {
-  const r = await run(label, 'Review', neutralPrompt(reports, settled, round), RULING, JUDGE)
+  const r = await run(label, 'Review', neutralPrompt(reports, settled, round), RULING)
   S.head = r.head || S.head
   rulings.push(`${label}: ${r.approve ? 'approve' : r.contested ? 'contested' : `${r.required_changes.length} changes`}${r.rationale ? ` (${r.rationale.slice(0, 200)})` : ''}`)
   if (r.contested) park(`${label} contested: ${r.rationale}`)
@@ -213,10 +210,10 @@ async function rule(label, reports, settled, round) {
 async function sign(label) {
   const changes = unsigned.edits.length ? unsigned.edits : ['None: the head is the one last ruled on; check it and its CI.']
   const before = unsigned.base || S.head
-  let sg = await run(label, 'Sign', signPrompt(changes, before), SIGN, JUDGE)
+  let sg = await run(label, 'Sign', signPrompt(changes, before), SIGN)
   if (!sg.approve && sg.rerun_jobs.length) {
-    const w = await run(`${label} rerun`, 'CI', waitPrompt(sg.rerun_jobs), CIW, WAIT)
-    if (w.green) sg = await run(`${label} again`, 'Sign', signPrompt(changes, before), SIGN, JUDGE)
+    const w = await run(`${label} rerun`, 'CI', waitPrompt(sg.rerun_jobs), CIW)
+    if (w.green) sg = await run(`${label} again`, 'Sign', signPrompt(changes, before), SIGN)
   }
   judged()
   S.head = sg.head || S.head
@@ -226,14 +223,14 @@ async function sign(label) {
 
 // The ruled changes go to a fixer; a blocked fixer gets one re-rule (and a re-rule that approves signs as is).
 async function fix(changes, settled, round, state) {
-  let fx = await run(`fix r${round}`, 'Fix', fixPrompt(changes), FIX, BUILD)
+  let fx = await run(`fix r${round}`, 'Fix', fixPrompt(changes), FIX)
   if (said(fx.blocked) && !state.reruled) {
     state.reruled = true
     const re = await rule(`neutral r${round} re-rule`, { fixer_blocked: fx.blocked, changes }, settled, round)
     if (re.approve) { noteEdit(fx.head_before, ['None ruled: the re-rule approved; sign any commit the blocked fixer left.']); return }
     settled.push({ round, required_changes: re.required_changes, rationale: re.rationale })
     changes = re.required_changes
-    fx = await run(`fix r${round} re-rule`, 'Fix', fixPrompt(changes), FIX, BUILD)
+    fx = await run(`fix r${round} re-rule`, 'Fix', fixPrompt(changes), FIX)
   }
   if (fx.preexisting_ticket) park(mainRed(fx.preexisting_ticket))
   if (said(fx.blocked)) park(fx.blocked)
@@ -246,7 +243,7 @@ async function fix(changes, settled, round, state) {
 async function applyBody(r, settled, round, state) {
   let reps = r.body_replacements || [], changes = r.required_changes
   if (!reps.length || reps.length !== changes.length) return changes
-  let ap = await run(`body r${round}`, 'Fix', bodyPrompt(reps), BODY, WAIT)
+  let ap = await run(`body r${round}`, 'Fix', bodyPrompt(reps), BODY)
   if (!ap.applied && !state.bodyReruled) {
     state.bodyReruled = true
     const rr = await rule(`neutral r${round} body`, { body_replacements_failed: ap.detail, changes }, settled, round)
@@ -255,7 +252,7 @@ async function applyBody(r, settled, round, state) {
     settled[settled.length - 1] = { round, required_changes: changes, rationale: rr.rationale }
     reps = rr.body_replacements || []
     if (!reps.length || reps.length !== changes.length) return changes
-    ap = await run(`body r${round} again`, 'Fix', bodyPrompt(reps), BODY, WAIT)
+    ap = await run(`body r${round} again`, 'Fix', bodyPrompt(reps), BODY)
   }
   if (!ap.applied) return changes
   noteEdit(S.head, changes)
@@ -263,7 +260,7 @@ async function applyBody(r, settled, round, state) {
 }
 
 async function ticket() {
-  const im = await run('implement', 'Implement', implementPrompt(), IMPL, BUILD)
+  const im = await run('implement', 'Implement', implementPrompt(), IMPL)
   Object.assign(S, { clone: im.clone || null, pr: im.pr || null, branch: im.branch || null, head: im.head || null, tier: im.tier || 'full' })
   if (said(im.question)) return { outcome: 'question', question: { text: im.question, options: im.options, pick: im.pick } }
   if (said(im.already_done) && !S.pr) return { outcome: 'already_done', reason: im.already_done }
@@ -313,8 +310,9 @@ const ready = () => ({ outcome: 'ready' })
 function brief() {
   const missing = ['Brief', 'Every step', 'Budgets', 'Claim', 'Graph first', 'Resume', 'Test first', 'Static gates', 'Draft PR',
     'CI', 'Review', 'Ruling', 'Fix', 'Sign', 'Questions', 'Ticket shapes', 'Repo notes'].filter(n => !RULES[n])
-  if (!REPO) return 'args.ticket is not APS-Conecta/<repo>#<n>'
+  if (!REPO) return `args name no ${ORG} repo`
   if (!A.run || !String(A.brief || '').trim()) return 'args lack the run id or the brief'
+  if (!A.agent?.agentType || !A.agent.model || !A.agent.effort) return 'args lack the agent settings'
   if (missing.length) return `args.rules lacks ${missing.join(', ')}`
   return null
 }

@@ -24,13 +24,19 @@
 import assert from 'node:assert/strict'
 
 export const OUTCOMES = ['ready', 'question', 'parked', 'limit', 'already_done']
+
+// A ticket ref, `<owner>/<repo>#<n>`, as {owner, repo, number}; null when it is not one. The one parser of a ref.
+export const parseRef = ref => {
+  const m = /^([\w.-]+)\/([\w.-]+)#(\d+)$/.exec(String(ref))
+  return m && { owner: m[1], repo: m[2], number: Number(m[3]) }
+}
 const DRIVER = ['needsOwner', 'tokens', 'toolCalls', 'session']
 const str = v => typeof v === 'string'
 const count = v => Number.isInteger(v) && v >= 0
 
 const FIELDS = {
   outcome: v => OUTCOMES.includes(v),
-  ticket: v => str(v) && /^[\w.-]+\/[\w.-]+#\d+$/.test(v),
+  ticket: v => str(v) && !!parseRef(v),
   pr: v => v === null || (Number.isInteger(v) && v > 0),
   sha: v => v === null || (str(v) && /^[0-9a-f]{7,40}$/.test(v)),
   tier: v => v === null || v === 'full' || v === 'light',
@@ -71,6 +77,9 @@ export function selfTest() {
   const ready = { outcome: 'ready', ticket: 'APS-Conecta/aps-common#26', pr: 41, sha: 'a1b2c3d', tier: 'light', rounds: 1,
     ruling: 'no must-fix', reason: null, question: null }
   validate(ready, { workflow: true })
+  // The one parser of a ticket ref.
+  assert.deepEqual([parseRef('APS-Conecta/aps-common#26'), parseRef('aps-common#26'), parseRef('APS-Conecta/a#b')],
+    [{ owner: 'APS-Conecta', repo: 'aps-common', number: 26 }, null, null])
   const full = { ...ready, needsOwner: false, tokens: { input: 1, output: 2, cacheRead: 3, cacheWrite: 0 }, toolCalls: 4, session: 'run-1' }
   validate(full)
   // needsOwner marks a run only the owner can unblock (GLM's plan or balance): parked, its reason starts "owner: ".

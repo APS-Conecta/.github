@@ -35,9 +35,9 @@ import { readFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import vm from 'node:vm'
-import { output, start, status, stop, work } from './driver.mjs'
+import { AGENT, output, start, status, stop, work } from './driver.mjs'
 import { gh as realGh, loadTable, readyTickets, unworkable } from './queue.mjs'
-import { checkRecord } from './record.mjs'
+import { checkRecord, parseRef } from './record.mjs'
 
 const TRACKING = 'APS-Conecta/.github#17'
 const BATCH = 10
@@ -49,7 +49,7 @@ const RUNS_FIXTURE = new URL('../../tests/pipeline/sweep/runs.json', import.meta
 export const VERDICTS = ['valid', 'done', 'outdated', 'needs_triage']
 const str = v => typeof v === 'string'
 const FIELDS = {
-  ticket: v => str(v) && /^[\w.-]+\/[\w.-]+#\d+$/.test(v),
+  ticket: v => str(v) && !!parseRef(v),
   verdict: v => VERDICTS.includes(v),
   evidence: str,
   touches: str,
@@ -75,7 +75,7 @@ export async function planSweep({ gh = realGh, table, narrow = [], before, batch
     if (reason) skipped.push({ ticket: t.ref, reason }); else tickets.push(t)
   }
   const list = tickets.sort((a, b) => a.repo.localeCompare(b.repo) || a.number - b.number)
-    .map(t => ({ ticket: t.ref, repo: t.repo, title: t.title }))
+    .map(t => ({ ticket: t.ref, ...parseRef(t.ref), title: t.title }))
   const batches = []
   for (let i = 0; i < list.length; i += batch) batches.push(list.slice(i, i + batch))
   return { batches, skipped }
@@ -212,7 +212,8 @@ export async function selfTest() {
   assert.deepEqual(Object.fromEntries(plan.skipped.map(s => [s.ticket.replace('APS-Conecta/', ''), s.reason])), {
     'farmacia#1': 'spec', 'documentation#51': 'spec', 'territorio#20': 'repo mode skip', 'pwm#1': 'repo not in repos.json',
     'farmacia#4': 'created on or after 2026-11-01' })
-  assert.deepEqual(plan.batches[0][0], { ticket: 'APS-Conecta/aps-common#11', repo: 'aps-common', title: 'refactor: tidy fold helpers' })
+  assert.deepEqual(plan.batches[0][0], { ticket: 'APS-Conecta/aps-common#11', owner: 'APS-Conecta', repo: 'aps-common', number: 11,
+    title: 'refactor: tidy fold helpers' })
 
   // A repo or ticket list narrows it, as it narrows the queue.
   const docs = await planSweep({ gh, table, narrow: ['documentation'], before: '2026-12-16', batch: 5 })
@@ -286,7 +287,8 @@ Runs: github-17-20261216120000-aaaa; github-17-20261216120001-bbbb (limit: GLM l
   // agent per ticket, one at a time; an agent with no result gives needs_triage, "sweep agent failed".
   const calls = [], answer = { verdict: 'valid', evidence: '0822bc2:lib/fold.js:12', touches: 'Touches: lib/fold.js', note: 'Still missing.' }
   const ctx = vm.createContext({ log: () => {}, phase: () => {},
-    args: { ticket: TRACKING, run: 'github-17-x', brief: JSON.stringify({ graph: '/graph/graph.json', tickets: runs[0].brief.tickets.slice(0, 2) }) },
+    args: { ticket: TRACKING, run: 'github-17-x', agent: { ...AGENT, model: 'zai/model-under-test' },
+      brief: JSON.stringify({ graph: '/graph/graph.json', tickets: runs[0].brief.tickets.slice(0, 2) }) },
     agent: async (prompt, opts) => { calls.push({ prompt, opts }); return calls.length === 1 ? answer : null } })
   const source = (await readFile(WORKFLOW, 'utf8')).replace(/^export const meta\b/m, 'const meta')
   const swept = JSON.parse(JSON.stringify(await vm.runInContext(`(async () => {\n${source}\n})()`, ctx)))
@@ -295,7 +297,8 @@ Runs: github-17-20261216120000-aaaa; github-17-20261216120001-bbbb (limit: GLM l
   swept.forEach(validate)
   const { schema, ...opts } = JSON.parse(JSON.stringify(calls[0].opts))
   assert.deepEqual([opts, schema.required, schema.properties.verdict.enum], [{ label: 'sweep aps-common#11', phase: 'Sweep',
-    agentType: 'aps-worker', model: 'zai/glm-5.3', effort: 'high' }, ['verdict', 'evidence', 'touches', 'note'], VERDICTS])
+    agentType: 'aps-worker', model: 'zai/model-under-test', effort: 'max' }, ['verdict', 'evidence', 'touches', 'note'], VERDICTS])
+  assert.doesNotMatch(source, /zai\/|glm-\d|\/\^\(/i, 'a model name or a ref parser: the driver and the brief carry them')
   for (const want of ['gh issue view 12 -R APS-Conecta/aps-common --comments', '/work/sweep/aps-common, a clone of the repo\'s default '
     + 'branch at 0822bc269edd28613d469e7528b8f90f3cad2907', 'graphify query "<question>" --graph /graph/graph.json', '`0822bc2:<path>:<line>`'])
     assert.ok(calls[1].prompt.includes(want), `the sweep brief names ${want}`)

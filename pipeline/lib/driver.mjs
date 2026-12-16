@@ -16,8 +16,9 @@
 // (every line pi prints, plus the driver's own driver_* lines), stderr.log and sessions/ (pi's session files,
 // the run's and every agent's). result and status read only these files, so they work after the caller is gone.
 //
-// start writes wrapper.js, a workflow with its input baked in ({ticket, brief, run, rules, answer?}; rules: the text of
-// pipeline/rules.md, which a workflow cannot read): it calls the ticket workflow by scriptPath and logs `RESULT <json>`.
+// start writes wrapper.js, a workflow with its input baked in ({ticket, owner, repo, number, brief, run, rules, agent,
+// answer?}; rules: the text of pipeline/rules.md, which a workflow cannot read; agent: AGENT below): it calls the
+// ticket workflow by scriptPath and logs `RESULT <json>`.
 // pi's workflow flag takes no args, and `pi -p` or `--mode json` end the workflow when their prompts settle, so the run is
 //   $PI_BIN --mode rpc --session-id <run> -e pipeline/pi/guard.mjs --subagents-workflow-file=<run>/wrapper.js
 // (PI_BIN defaults to the pi on PATH), started in $APS_PIPELINE_WORK with PI_CODING_AGENT_SESSION_DIR=<run>/sessions,
@@ -57,7 +58,7 @@ import { existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { validate } from './record.mjs'
+import { parseRef, validate } from './record.mjs'
 
 const SELF = fileURLToPath(import.meta.url)
 const PI_DIR = fileURLToPath(new URL('../pi', import.meta.url))
@@ -67,6 +68,9 @@ const STALE_MS = 30 * 60e3
 const LIMIT = ['1302', '1305', '1308', '1310']
 const OWNER = ['1309', '1113']
 const DIALOGS = ['select', 'confirm', 'input', 'editor']
+// Every pi agent of every workflow: the guarded agent, its model and its thinking. A workflow takes them from its
+// input (`agent`), so this is the one place they are set (spec APS-Conecta/.github#57: glm-5.3 at max thinking).
+export const AGENT = { agentType: 'aps-worker', model: 'zai/glm-5.3', effort: 'max' }
 
 export const work = () => process.env.APS_PIPELINE_WORK || join(homedir(), 'aps-pipeline')
 const runs = () => process.env.APS_PIPELINE_RUNS || join(work(), 'runs')
@@ -103,18 +107,18 @@ return r
 `
 
 function launch({ ticket, brief, workflow = 'ticket.workflow.js', answer }) {
-  const ref = String(ticket).match(/^[\w.-]+\/([\w.-]+)#(\d+)$/)
+  const ref = parseRef(ticket)
   if (!ref) throw new Error(`a ticket reads owner/repo#n, not ${ticket}`)
   const script = resolve(PI_DIR, workflow)
   if (!script.startsWith(PI_DIR + sep)) throw new Error(`the workflow must live in ${PI_DIR}, the folder the guard lets run`)
   const stamp = new Date().toISOString().replace(/\D/g, '').slice(0, 14)
-  const run = `${ref[1].replace(/^[^A-Za-z0-9]+/, '')}-${ref[2]}-${stamp}-${randomBytes(2).toString('hex')}`
+  const run = `${ref.repo.replace(/^[^A-Za-z0-9]+/, '')}-${ref.number}-${stamp}-${randomBytes(2).toString('hex')}`
   const d = dir(run), cwd = work()
   mkdirSync(join(d, 'sessions'), { recursive: true })
   installAgent(cwd)
   writeFileSync(join(d, 'brief.md'), brief)
-  writeFileSync(join(d, 'wrapper.js'), wrapper(run, ticket, script, { ticket, brief, run, rules: readFileSync(RULES, 'utf8'),
-    ...(answer ? { answer } : {}) }))
+  writeFileSync(join(d, 'wrapper.js'), wrapper(run, ticket, script, { ticket, ...ref, brief, run, rules: readFileSync(RULES, 'utf8'),
+    agent: AGENT, ...(answer ? { answer } : {}) }))
   const argv = [process.env.PI_BIN || 'pi', '--mode', 'rpc', '--session-id', run, '-e', GUARD,
     `--subagents-workflow-file=${join(d, 'wrapper.js')}`]
   const m = { run, ticket, workflow: script, cwd, argv, started: new Date().toISOString() }
@@ -216,7 +220,7 @@ export function output(run, check) {
   try { r = line ? check(JSON.parse(line.message.slice(7))) : null } catch (e) { invalid = e.message }
   const cut = e => String(e).slice(0, 200)
   const code = codes => agents.find(a => codes.some(c => String(a.error).includes(`"code":"${c}"`)))?.error
-  const unguarded = agents.filter(a => a.agentType !== 'aps-worker').map(a => `${a.label} (${a.agentType})`)
+  const unguarded = agents.filter(a => a.agentType !== AGENT.agentType).map(a => `${a.label} (${a.agentType})`)
   const exit = events.findLast(e => e.type === 'driver_exit')
   const types = lines.slice(-5).map(l => parse(l)?.type ?? 'unparseable').join(', ') || 'none'
   const errors = [...agents.flatMap(a => a.error ? [a.error] : []),
@@ -292,7 +296,9 @@ export async function selfTest() {
     assert.deepEqual([seen.cwd, seen.sessionDir], [env.APS_PIPELINE_WORK, join(dir(ready), 'sessions')])
     assert.match(seen.agentFile, new RegExp(`^name: aps-worker$[^]*^extensions: \\["${GUARD}"\\]$`, 'm'))
     const rules = readFileSync(RULES, 'utf8')
-    assert.deepEqual(seen.input, { ticket: TICKET, brief: 'Notes for the ticket.\nstream: ready\n', run: ready, rules })
+    const parsed = { owner: 'APS-Conecta', repo: 'aps-common', number: 26 }
+    assert.deepEqual(seen.input, { ticket: TICKET, ...parsed, brief: 'Notes for the ticket.\nstream: ready\n', run: ready, rules, agent: AGENT })
+    assert.deepEqual(AGENT, { agentType: 'aps-worker', model: 'zai/glm-5.3', effort: 'max' })
     assert.match(readFileSync(wrapperFile, 'utf8'), new RegExp(`^const r = await workflow\\(\\{ scriptPath: "${join(PI_DIR, 'ticket.workflow.js')}" \\}, input\\)\n`
       + `log\\('RESULT ' \\+ JSON.stringify\\(r\\)\\)$`, 'm'))
     assert.throws(() => start(TICKET, brief('ready'), '../lib/queue.mjs'), /the workflow must live in/)
@@ -309,7 +315,7 @@ export async function selfTest() {
     const next = answer(asked, 'Keep csv; xlsx is out of scope.')
     await settle(next)
     const input = raw(join(dir(next), 'events.jsonl')).map(parse).find(e => e.type === 'stand_in').input
-    assert.deepEqual(input, { ticket: TICKET, run: next, rules: readFileSync(RULES, 'utf8'), answer: { run: asked, question: 'Keep the CSV dialect or switch to xlsx?',
+    assert.deepEqual(input, { ticket: TICKET, ...parsed, run: next, rules: readFileSync(RULES, 'utf8'), agent: AGENT, answer: { run: asked, question: 'Keep the CSV dialect or switch to xlsx?',
       text: 'Keep csv; xlsx is out of scope.', session: 'impl-2' }, brief: `Notes for the ticket.\nstream: question\n\n## Answer to the `
       + `question of run ${asked}\n\nQuestion: Keep the CSV dialect or switch to xlsx?\n\nAnswer: Keep csv; xlsx is out of scope.\n` })
     assert.equal(meta(asked).answeredBy, next)
