@@ -59,7 +59,8 @@ import { existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { parseRef, validate } from './record.mjs'
+import { parseRef, TOKEN_KEYS, validate } from './record.mjs'
+import { setEnv } from './test-kit.mjs'
 
 const SELF = fileURLToPath(import.meta.url)
 const PI_DIR = fileURLToPath(new URL('../pi', import.meta.url))
@@ -209,7 +210,7 @@ export function output(run, check) {
   const data = events.findLast(e => e.type === 'entry_appended' && e.entry?.customType === 'subagents:workflow')?.entry.data
   const progress = data?.progress ?? []
   const agents = [...new Map(progress.filter(p => p.type === 'workflow_agent').map(a => [a.index, a])).values()]
-  const tokens = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
+  const tokens = Object.fromEntries(TOKEN_KEYS.map(k => [k, 0]))
   const heads = []
   for (const file of sessions(run)) {
     const entries = raw(file).map(parse).filter(Boolean)
@@ -246,7 +247,7 @@ export function result(run) {
   return validate(record)
 }
 
-const usage = use => { console.error(`usage: aps-pipeline.mjs ${use}`); return 2 }
+export const usage = use => { console.error(`usage: aps-pipeline.mjs ${use}`); return 2 }
 export const commands = {
   async start(args) { if (args.length < 2) return usage('start <ticket> <brief-file> [workflow]'); console.log(start(...args)); return 0 },
   async status([run]) {
@@ -281,8 +282,7 @@ export async function selfTest() {
   const tmp = mkdtempSync(join(tmpdir(), 'aps-driver-'))
   const env = { APS_PIPELINE_WORK: join(tmp, 'work'), APS_PIPELINE_RUNS: join(tmp, 'runs'), PI_BIN: STAND_IN,
     PI_CODING_AGENT_DIR: join(tmp, 'pi') }
-  const saved = Object.fromEntries(Object.keys(env).map(k => [k, process.env[k]]))
-  Object.assign(process.env, env)
+  const restore = setEnv(env)
   const brief = name => { const f = join(tmp, `${name}.md`); writeFileSync(f, `Notes for the ticket.\nstream: ${name}\n`); return f }
   const run = async name => { const id = await start(TICKET, brief(name)); await settle(id); return [id, result(id)] }
   try {
@@ -409,7 +409,7 @@ export async function selfTest() {
     assert.deepEqual([stop(reused), status(reused), result(reused).reason], [false, 'ended', 'no RESULT (no end); last events: none'])
   } finally {
     for (const r of list()) stop(r)
-    for (const [k, v] of Object.entries(saved)) if (v === undefined) delete process.env[k]; else process.env[k] = v
+    restore()
     rmSync(tmp, { recursive: true, force: true })
   }
 }

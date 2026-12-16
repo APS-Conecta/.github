@@ -24,6 +24,7 @@
 import assert from 'node:assert/strict'
 
 export const OUTCOMES = ['ready', 'question', 'parked', 'limit', 'already_done']
+export const TOKEN_KEYS = ['input', 'output', 'cacheRead', 'cacheWrite']
 
 // A ticket ref, `<owner>/<repo>#<n>`, as {owner, repo, number}; null when it is not one. The one parser of a ref.
 export const parseRef = ref => {
@@ -46,7 +47,7 @@ const FIELDS = {
   question: v => v === null || (str(v?.text) && Array.isArray(v.options) && v.options.every(str) && str(v.pick)
     && (v.session === undefined || v.session === null || str(v.session))),
   needsOwner: v => typeof v === 'boolean',
-  tokens: v => ['input', 'output', 'cacheRead', 'cacheWrite'].every(k => count(v?.[k])),
+  tokens: v => TOKEN_KEYS.every(k => count(v?.[k])),
   toolCalls: count,
   session: v => v === null || str(v),
 }

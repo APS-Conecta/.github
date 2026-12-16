@@ -7,7 +7,7 @@
 
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import guard from '../pi/guard.mjs'
@@ -116,7 +116,7 @@ const cases = ({ feat, onMain }) => {
     sh('allow', 'env CI=1 node --test'),
     sh('allow', 'gh auth status'),
     ['block', 'read', { path: '~/.pi/agent/auth.json' }],
-    ['block', 'read', { path: '/root/.pi/agent/mcp-auth.json' }],
+    ['block', 'read', { path: join(homedir(), '.pi', 'agent', 'mcp-auth.json') }],
     ['block', 'read', { path: '.env' }],
     ['block', 'grep', { pattern: 'TOKEN', path: '~' }],
     ['block', 'grep', { pattern: 'x', glob: '**/.env' }],

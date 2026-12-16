@@ -10,7 +10,7 @@
 //     tickets and drafts repos are swept. Splits them into batches of N (default 10), by repo and number. --plan prints
 //     {batches, skipped} and starts nothing. Otherwise it clones each repo's default branch from the org mirror into
 //     $APS_PIPELINE_WORK/sweep/<repo> (a local clone: hard links, no network), then starts one pi run of
-//     pi/sweep.workflow.js per batch through the driver, at most laneCap at a time. A run checks its tickets one at a
+//     pi/sweep.workflow.js per batch through the driver, at most the lane cap at a time. A run checks its tickets one at a
 //     time, so the sweep's GLM load fits the lanes. Each run's driver ticket is the tracking issue #17, since a batch
 //     has no one ticket. It waits for the runs (a stale one is stopped; after a GLM limit no batch starts) and prints
 //     {runs, left, skipped}; left lists the tickets of the batches it did not start.
@@ -34,10 +34,10 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import { readFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
-import vm from 'node:vm'
-import { AGENT, output, start, status, stop, work } from './driver.mjs'
-import { gh as realGh, loadTable, readyTickets, unworkable } from './queue.mjs'
-import { checkRecord, parseRef } from './record.mjs'
+import { AGENT, output, start, status, stop, usage, work } from './driver.mjs'
+import { gh as realGh, laneCap, loadTable, readyTickets, unworkable } from './queue.mjs'
+import { checkRecord, parseRef, TOKEN_KEYS } from './record.mjs'
+import { runWorkflow, setEnv } from './test-kit.mjs'
 
 const TRACKING = 'APS-Conecta/.github#17'
 const BATCH = 10
@@ -116,7 +116,7 @@ export function report(runs) {
   const records = [...new Map(all.map(r => [r.ticket, r])).values()]
   const counts = Object.fromEntries(VERDICTS.map(v => [v, records.filter(r => r.verdict === v).length]))
   const sum = f => runs.reduce((n, o) => n + f(o), 0)
-  const tokens = Object.fromEntries(['input', 'output', 'cacheRead', 'cacheWrite'].map(k => [k, sum(o => o.tokens[k])]))
+  const tokens = Object.fromEntries(TOKEN_KEYS.map(k => [k, sum(o => o.tokens[k])]))
   return { records, counts, tokens, toolCalls: sum(o => o.toolCalls),
     runs: runs.map(({ run, brief, failure, tokens, toolCalls }) => ({ run, tickets: brief.tickets.length, failure, tokens, toolCalls })) }
 }
@@ -161,7 +161,6 @@ function options(args) {
   return Number.isInteger(o.batch) && o.batch > 0 && /^\d{4}-\d{2}-\d{2}$/.test(o.before) ? o : null
 }
 
-const usage = use => { console.error(`usage: aps-pipeline.mjs ${use}`); return 2 }
 export const commands = {
   async sweep(args) {
     const o = options(args)
@@ -183,7 +182,7 @@ export const commands = {
       return id
     }
     const pause = () => new Promise(r => setTimeout(r, POLL_MS))
-    const done = await drive(plan.batches, table.laneCap, { start: run, status, stop, pause })
+    const done = await drive(plan.batches, laneCap(table), { start: run, status, stop, pause })
     console.log(JSON.stringify({ ...done, skipped: plan.skipped }, null, 2))
     return 0
   },
@@ -283,15 +282,13 @@ Runs: github-17-20261216120000-aaaa; github-17-20261216120001-bbbb (limit: GLM l
   assert.deepEqual(await drive(batches, 2, io), { runs: ['r1', 'r2', 'r3', 'r4'], left: ['APS-Conecta/farmacia#5'] })
   assert.deepEqual([most, stopped, poll], [2, ['r2'], 4])
 
-  // The sweep run, as pi's workflow tool runs it (meta's export stripped, the body in an async function): one aps-worker
-  // agent per ticket, one at a time; an agent with no result gives needs_triage, "sweep agent failed".
-  const calls = [], answer = { verdict: 'valid', evidence: '0822bc2:lib/fold.js:12', touches: 'Touches: lib/fold.js', note: 'Still missing.' }
-  const ctx = vm.createContext({ log: () => {}, phase: () => {},
-    args: { ticket: TRACKING, run: 'github-17-x', agent: { ...AGENT, model: 'zai/model-under-test' },
-      brief: JSON.stringify({ graph: '/graph/graph.json', tickets: runs[0].brief.tickets.slice(0, 2) }) },
-    agent: async (prompt, opts) => { calls.push({ prompt, opts }); return calls.length === 1 ? answer : null } })
-  const source = (await readFile(WORKFLOW, 'utf8')).replace(/^export const meta\b/m, 'const meta')
-  const swept = JSON.parse(JSON.stringify(await vm.runInContext(`(async () => {\n${source}\n})()`, ctx)))
+  // The sweep run, as pi's workflow tool runs it (./test-kit.mjs): one aps-worker agent per ticket, one at a time; an
+  // agent with no result gives needs_triage, "sweep agent failed".
+  const answer = { verdict: 'valid', evidence: '0822bc2:lib/fold.js:12', touches: 'Touches: lib/fold.js', note: 'Still missing.' }
+  const brief = JSON.stringify({ graph: '/graph/graph.json', tickets: runs[0].brief.tickets.slice(0, 2) })
+  const args = { ticket: TRACKING, run: 'github-17-x', agent: { ...AGENT, model: 'zai/model-under-test' }, brief }
+  const { result: swept, calls } = await runWorkflow(WORKFLOW, args, opts => opts.label === 'sweep aps-common#11' ? answer : null)
+  const source = await readFile(WORKFLOW, 'utf8')
   assert.deepEqual(swept, [{ ticket: 'APS-Conecta/aps-common#11', ...answer },
     { ticket: 'APS-Conecta/aps-common#12', verdict: 'needs_triage', evidence: '', touches: '', note: 'sweep agent failed' }])
   swept.forEach(validate)
@@ -304,8 +301,7 @@ Runs: github-17-20261216120000-aaaa; github-17-20261216120001-bbbb (limit: GLM l
     assert.ok(calls[1].prompt.includes(want), `the sweep brief names ${want}`)
 
   // sweep-report reads an ended run's RESULT and brief through the driver.
-  const tmp = mkdtempSync(join(tmpdir(), 'aps-sweep-')), saved = process.env.APS_PIPELINE_RUNS
-  process.env.APS_PIPELINE_RUNS = tmp
+  const tmp = mkdtempSync(join(tmpdir(), 'aps-sweep-')), restore = setEnv({ APS_PIPELINE_RUNS: tmp })
   try {
     const id = 'github-17-20261216130000-cccc', d = join(tmp, id), record = fixtureValue[1]
     mkdirSync(join(d, 'sessions'), { recursive: true })
@@ -318,7 +314,7 @@ Runs: github-17-20261216120000-aaaa; github-17-20261216120001-bbbb (limit: GLM l
     const read = report(gather([id]))
     assert.deepEqual([read.records, read.runs[0].failure, read.toolCalls], [[record], null, 7])
   } finally {
-    if (saved === undefined) delete process.env.APS_PIPELINE_RUNS; else process.env.APS_PIPELINE_RUNS = saved
+    restore()
     rmSync(tmp, { recursive: true, force: true })
   }
 }

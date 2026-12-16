@@ -1,11 +1,9 @@
 // SPDX-FileCopyrightText: 2026 APS Conecta
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// Self-test of the ticket run (../pi/ticket.workflow.js, APS-Conecta/.github#61). The script runs the way pi's
-// workflow tool runs it: `export` stripped from meta, the body wrapped in an async function, in a vm context that
-// holds only pi's workflow globals, with Date.now and Math.random throwing. Stub agents answer by label with canned
-// results that must fit the schema each call sends, and every record passes ./record.mjs's check of the workflow's
-// part. Paths: ready (green and signed), question, parked after 3 rounds, a resume on a ruling file, a failed step and
+// Self-test of the ticket run (../pi/ticket.workflow.js, APS-Conecta/.github#61). The script runs as pi's workflow
+// tool runs it (./test-kit.mjs's runWorkflow). Stub agents answer by label with canned results that must fit the
+// schema each call sends, and every record passes ./record.mjs's check of the workflow's part. Paths: ready (green and signed), question, parked after 3 rounds, a resume on a ruling file, a failed step and
 // a bad brief. Static checks: no Claude-only call, no owner identity or box path, rules.md names every step. No
 // model, no network.
 
@@ -13,9 +11,9 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import vm from 'node:vm'
 import { AGENT } from './driver.mjs'
 import { validate } from './record.mjs'
+import { runWorkflow } from './test-kit.mjs'
 
 const SCRIPT = new URL('../pi/ticket.workflow.js', import.meta.url)
 const RULES = new URL('../rules.md', import.meta.url)
@@ -26,28 +24,6 @@ const RECORD = ['outcome', 'ticket', 'pr', 'sha', 'tier', 'rounds', 'ruling', 'r
 // A model no script names: the workflow takes the model from the driver's input.
 const MODEL = 'zai/model-under-test'
 const STEPS = ['Claim', 'Graph first', 'Resume', 'Test first', 'Static gates', 'Draft PR', 'CI', 'Review', 'Fix', 'Sign']
-
-// Runs the script with `answer(label)` as every agent's result; returns the record and the calls made.
-async function runTicket(source, args, answer) {
-  const calls = []
-  const ctx = vm.createContext({
-    args,
-    budget: { total: null, spent: () => 0, remaining: () => Infinity },
-    log: () => {},
-    phase: () => {},
-    agent: async (prompt, opts = {}) => {
-      calls.push({ prompt, opts })
-      return answer(opts.label) ?? null
-    },
-    parallel: thunks => Promise.all(thunks.map(t => Promise.resolve().then(t).catch(() => null))),
-    pipeline: () => { throw new Error('the ticket run uses no pipeline()') },
-    workflow: () => { throw new Error("workflow() is the driver's wrapper's, not the ticket run's") },
-  }, { codeGeneration: { strings: false, wasm: false } })
-  vm.runInContext("Date.now = Math.random = () => { throw new Error('unavailable in workflow scripts') }", ctx)
-  const body = source.replace(/^export const meta\b/m, 'const meta')
-  const record = await vm.runInContext(`(async () => {\n${body}\n})()`, ctx)
-  return { record: JSON.parse(JSON.stringify(record)), calls }
-}
 
 // The canned result fits the call's schema: every required field, of its type and enum.
 function fits(value, schema, where) {
@@ -94,7 +70,8 @@ export async function selfTest() {
     rules, agent: { ...AGENT, model: MODEL } }
   const run = async (answers, extra = {}) => {
     const answer = label => answers[label]
-    const out = await runTicket(source, { ...args, ...extra }, answer)
+    const { result: record, calls } = await runWorkflow(SCRIPT, { ...args, ...extra }, opts => answer(opts.label))
+    const out = { record, calls }
     checkCalls(out.calls, answer, brief)
     assert.deepEqual(Object.keys(out.record), RECORD)
     validate(out.record, { workflow: true })

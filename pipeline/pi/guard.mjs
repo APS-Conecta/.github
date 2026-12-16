@@ -5,7 +5,7 @@
 // handler refuses, with a reason the agent reads, what a pipeline agent must never do on this shared box. It
 // blocks outright and never asks: in RPC mode ctx.hasUI is true, so a dialog would wait for an answer the
 // driver never sends. Plain ESM with no pi imports, so plain Node loads it for the self-test
-// (node pipeline/aps-pipeline.mjs --self-test, through lib/guard.mjs).
+// (node pipeline/aps-pipeline.mjs --self-test, through lib/guard-check.mjs).
 //
 // Default branch of a push: main, master, and the branch the remote's HEAD names in the command's repo
 // (git symbolic-ref refs/remotes/<remote>/HEAD: local, no network; known when the remote is a name).
