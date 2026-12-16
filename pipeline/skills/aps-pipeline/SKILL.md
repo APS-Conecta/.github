@@ -54,6 +54,13 @@ Closing this session stops no run: in-flight tickets finish to their result file
 5. **Track:** a merge comment on #17.
 6. **Release.** When the merged ticket is a release ticket, tag and start the release exactly as the repo documents it (its RELEASING, CONTRIBUTING or AGENTS.md). The version is the one the merged PR set; never pick one. The tag starts the repo's signed release workflow; watch that run. A job waiting for an environment reviewer: stop that release, tell the owner, and list it under «Needs owner».
 
+**A repo with `consumers`** in `repos.json` (aps-common): each consumer commits a copy of it with `make aps-sync`, and every merge turns the consumers' drift gate red until each one syncs again. So:
+- Keep its signed tickets on the hold list until no other ticket of that repo is running or in `lanes`; then merge them back to back (steps 2–5 for each).
+- Per consumer whose `aps-sync` target copies a path the merges changed, file one ticket in it, «Sync aps-common after <what changed>»: What to build (the merges, by PR and sha); acceptance criteria «The diff touches only the synced paths, and the drift check passes against aps-common's main.» and «The repo's whole CI suite passes on the head.»; a `Touches:` line of the paths its `aps-sync` target writes.
+- Sync it yourself, with no pi run: in a working copy `$W/<consumer>-<ticket>-sync`, run `make aps-sync APS=<an aps-common clone checked out at the last merge's sha>`, commit only the synced paths, and open the PR that closes the ticket, with the short body `pipeline/rules.md` § Draft PR gives generator output.
+- An `auto` consumer: once every check is green on the PR's head, merge it and close the ticket (steps 3–4, the consumer's `merge` method). A `drafts` or `skip` consumer: leave it a draft and list it under «Needs owner».
+- Track the syncs in one #17 comment: the merge sha, then each consumer's ticket, PR and outcome. APS-Conecta/totem#189 and its PR APS-Conecta/totem#190 show one sync.
+
 ### question
 
 - Answer from the spec, the repo's `CONTEXT.md` and `docs/adr/`, the ticket and its comments, and earlier runs' notes.
@@ -107,7 +114,7 @@ A repo's mode (`auto`: worked and merged; `drafts`: worked to a signed draft; `s
 
 ## Tracking on #17
 
-One comment per merge, park, question put to the owner, signed draft and retro; nothing else. Write the body to a file and post it with `gh issue comment 17 -R APS-Conecta/.github -F <file>`:
+One comment per merge, park, question put to the owner, signed draft, consumers' sync round and retro; nothing else. Write the body to a file and post it with `gh issue comment 17 -R APS-Conecta/.github -F <file>`:
 
 ```
 Pipeline <merged | park <n> | question | signed draft>: <ticket> · PR #<pr> · <tier> tier, <rounds> rounds
