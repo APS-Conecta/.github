@@ -335,7 +335,7 @@ Each repo's seam and specifics, as the pipeline's earlier runs learned them. The
 ### buscador-documental
 
 - Seam: its CI on the PR's head (php, js, smoke, install); for buscador/legal/, every control the pack cites points to the test or file at a pinned sha that proves it.
-- buscador-documental specifics (owner rulings): the repo runs in drafts mode (spec APS-Conecta/.github#57): push only your ticket's branch, never to main; never merge, mark ready, or edit the title or body of any PR but your own (the owner merges). buscador/legal/ holds drafts only: nothing in it states an opinion, approval or sign-off. It is English except the staff notices, which are Spanish (formal usted).
+- buscador-documental specifics (owner rulings): the repo runs in auto mode since 2026-12-16 (the owner's ruling): push only your ticket's branch, never to main; never merge, mark ready, or edit the title or body of any PR but your own (the coordinator merges). buscador/legal/ holds drafts only: nothing in it states an opinion, approval or sign-off. It is English except the staff notices, which are Spanish (formal usted).
 
 ### Databases
 
