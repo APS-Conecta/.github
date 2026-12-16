@@ -1,7 +1,7 @@
 ---
 name: aps-pipeline
-description: Run the APS Conecta ticket pipeline. pi (GLM) builds every ready ticket; Claude drives it, checks and merges. Optional repo, spec or ticket list; --plan prints the lane plan and starts nothing.
-argument-hint: "[repo | spec | ticket ...] [--plan]"
+description: Run the APS Conecta ticket pipeline. pi (GLM) builds every ready ticket; Claude drives it, checks and merges. Optional repo, spec or ticket list; --plan prints the lane plan and starts nothing; sweep re-checks the old ready tickets.
+argument-hint: "[repo | spec | ticket ...] [--plan] | sweep [repo | ticket ...]"
 disable-model-invocation: true
 ---
 <!-- SPDX-FileCopyrightText: 2026 APS Conecta -->
@@ -18,11 +18,13 @@ You drive pi through every ready ticket, from queue to merge. Every rule's sourc
 - Note the run's start time (`date -u +%FT%TZ`) and keep a list of the run's tickets with their outcomes: the retro and the run-end comment read it.
 - `#17` is APS-Conecta/.github#17, the tracking issue. `repos.json` is `$P/repos.json`.
 
+With `sweep` first: follow **Sweep** below instead of the loop, then stop.
+
 With `--plan`: run `queue`, print the lanes, then the rest of the frontier in order, then the skipped tickets with their reasons, as tables. Start nothing; stop.
 
 ## Loop
 
-1. **Read back.** `status` lists the runs under `$APS_PIPELINE_RUNS`. For each ended run that GitHub does not reflect yet (its ticket still open, no comment of yours on that head), read `result <run>` and act on it below. These are the questions and parks raised while Claude was closed.
+1. **Read back.** `status` lists the runs under `$APS_PIPELINE_RUNS`. For each ended run that GitHub does not reflect yet (its ticket still open, no comment of yours on that head), read `result <run>` and act on it below. These are the questions and parks raised while Claude was closed. Runs filed under #17 are sweep runs: `sweep-report` reads them, never `result`.
 2. **Queue.** `queue`. A frontier ticket whose open PR already carries the neutral's `Pipeline sign: approved` on its current head skips pi: take it straight to **ready**.
 3. **Start** the `lanes` tickets, up to `laneCap`: `start <ticket> <brief> "$P/pi/ticket.workflow.js"`. The brief holds the ticket, its kind from `queue`, and what pi must take as settled: the ruling file, answers posted on the ticket, the park reason (`pipeline/rules.md` names the rest). Wait on each run with one background Bash loop that polls `status <run>` until the run ends; it re-invokes you. Then read `result <run>` only, never pi's events or transcript.
 4. **Act** on the outcome (next section).
@@ -72,6 +74,21 @@ Pause that lane. `start` the same ticket again after the reset time the result n
 ### already_done
 
 Check the result's evidence (sha, file, line) on the default branch. Close the ticket as completed with one comment, `Pipeline: already done at <sha>: <file:line>, <why in a few words>`, and remove `ready-for-agent`.
+
+## Sweep
+
+`/aps-pipeline sweep [repo | ticket ...]` is the one-time check of the old ready tickets, before the first wave. GLM checks each ticket against today's code; you decide each one.
+
+1. **Run** `node "$P/aps-pipeline.mjs" sweep <the arguments after sweep> > <scratchpad>/sweep.json` as one background Bash call. It lists the open `ready-for-agent` tickets created before today, leaving out specs and `skip` repos. It clones each repo's default branch read-only from the org mirror and starts one pi run per batch of 10 through the driver, at most `laneCap` at a time. It waits for them all and prints `{runs, left, skipped}`. It writes nothing to GitHub.
+2. **Report.** `sweep-report <runs>` gives one record per ticket: `{ticket, verdict, evidence, touches, note}`.
+3. **Decide** each ticket. Check its evidence first (`git -C "${APS_PIPELINE_WORK:-$HOME/aps-pipeline}/sweep/<repo>" show <sha>:<path>`, or the PR). When the evidence does not hold, decide the ticket yourself.
+   - valid: add the `touches` line to the ticket's body: read the body, add the line, write it back with `gh api -X PATCH repos/APS-Conecta/<repo>/issues/<n> -F body=@<file>`, then read it again. The ticket stays queued.
+   - done: close it as completed with the comment `Pipeline sweep: done at <evidence>. <note>`, and remove `ready-for-agent`.
+   - outdated: close it as not planned with the comment `Pipeline sweep: outdated: <evidence>. <note>`, and remove `ready-for-agent`.
+   - needs_triage: replace `ready-for-agent` with `needs-triage`, and comment `Pipeline sweep: needs triage: <note>`.
+   - APS-Conecta/aps-common#26 is the pilot's first ticket. While it is still valid, never close it or send it back.
+   - A note that starts with `sweep agent failed`, `sweep run failed` or `invalid sweep record` is not a verdict. Sweep those tickets once more with `sweep <tickets>`. A non-empty `left` means GLM's limit stopped the sweep: add its tickets to that call, after the reset time the limited run names. Decide yourself what fails again.
+4. **Track:** one comment on #17. Its body is `sweep-report --markdown <every run of the sweep, in order>`; a ticket swept again keeps its last record. Add one line per ticket you decided against its verdict: `<ticket>: <verdict> → <your decision>, <why>`.
 
 ## Drafts repos
 

@@ -65,7 +65,7 @@ const LIMIT = ['1302', '1305', '1308', '1310']
 const OWNER = ['1309', '1113']
 const DIALOGS = ['select', 'confirm', 'input', 'editor']
 
-const work = () => process.env.APS_PIPELINE_WORK || join(homedir(), 'aps-pipeline')
+export const work = () => process.env.APS_PIPELINE_WORK || join(homedir(), 'aps-pipeline')
 const runs = () => process.env.APS_PIPELINE_RUNS || join(work(), 'runs')
 const dir = run => join(runs(), run)
 const meta = run => JSON.parse(readFileSync(join(dir(run), 'run.json'), 'utf8'))
@@ -187,7 +187,11 @@ export function stop(run) {
   return true
 }
 
-export function result(run) {
+// What any workflow's ended run left: `value`, its RESULT as `check` returns it (null when there is none or check
+// throws); `failure`, {outcome, reason} as the header lists (an unguarded agent, the GLM plan or limit, no value), or
+// null; the GLM `tokens` and `toolCalls`; the run's `brief`; `asker`, the newest agent session's id. result() builds
+// the ticket record on it; lib/sweep.mjs reads sweep runs with it.
+export function output(run, check) {
   if (!ended(run)) throw new Error(`run ${run} is still running`)
   const lines = raw(join(dir(run), 'events.jsonl'))
   const events = lines.map(parse).filter(Boolean)
@@ -205,7 +209,7 @@ export function result(run) {
   }
   const line = progress.findLast(p => p.type === 'workflow_log' && p.message.startsWith('RESULT '))
   let r = null, invalid
-  try { r = line && validate(JSON.parse(line.message.slice(7)), { workflow: true }) } catch (e) { invalid = e.message }
+  try { r = line ? check(JSON.parse(line.message.slice(7))) : null } catch (e) { invalid = e.message }
   const code = codes => agents.find(a => codes.some(c => String(a.error).includes(`"code":"${c}"`)))?.error
   const unguarded = agents.filter(a => a.agentType !== 'aps-worker').map(a => `${a.label} (${a.agentType})`)
   const exit = events.findLast(e => e.type === 'driver_exit')
@@ -218,10 +222,14 @@ export function result(run) {
     : code(OWNER) ? ['parked', `owner: GLM plan: ${code(OWNER)}`]
     : code(LIMIT) ? ['limit', `GLM limit: ${code(LIMIT)}`]
     : !r ? ['parked', `${invalid ?? 'no RESULT'} (${end || 'no end'}); last events: ${tail}`] : []
+  return { value: r, failure: outcome ? { outcome, reason } : null, tokens, toolCalls: agents.reduce((n, a) => n + (a.toolCalls ?? 0), 0),
+    brief: existsSync(join(dir(run), 'brief.md')) ? readFileSync(join(dir(run), 'brief.md'), 'utf8') : '', asker: heads.sort((a, b) => a.timestamp < b.timestamp ? -1 : 1).at(-1)?.id ?? null }
+}
+
+export function result(run) {
+  const { value, failure, tokens, toolCalls, asker } = output(run, r => validate(r, { workflow: true }))
   const record = { outcome: 'parked', ticket: meta(run).ticket, pr: null, sha: null, tier: null, rounds: 0, ruling: '', reason: null,
-    question: null, ...r, ...(outcome ? { outcome, reason } : {}),
-    tokens, toolCalls: agents.reduce((n, a) => n + (a.toolCalls ?? 0), 0), session: run }
-  const asker = heads.sort((a, b) => a.timestamp < b.timestamp ? -1 : 1).at(-1)?.id ?? null
+    question: null, ...value, ...failure, tokens, toolCalls, session: run }
   if (record.outcome === 'question') record.question = { ...record.question, session: asker }
   return validate(record)
 }
