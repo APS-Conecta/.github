@@ -37,6 +37,7 @@ import { join } from 'node:path'
 import vm from 'node:vm'
 import { output, start, status, stop, work } from './driver.mjs'
 import { gh as realGh, loadTable, readyTickets, unworkable } from './queue.mjs'
+import { checkRecord } from './record.mjs'
 
 const TRACKING = 'APS-Conecta/.github#17'
 const BATCH = 10
@@ -55,19 +56,16 @@ const FIELDS = {
   note: str,
 }
 const PROOF = /^([0-9a-f]{7,40}:[^:\s]+:\d+(-\d+)?|https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/(pull\/\d+|commit\/[0-9a-f]{7,40}))$/
+const proofs = r => str(r.evidence) ? r.evidence.split(/[\s,;]+/).filter(Boolean) : []
+const RULES = [
+  r => ['valid', 'done', 'outdated'].includes(r.verdict) && !(proofs(r).length && proofs(r).every(p => PROOF.test(p)))
+    && `${r.verdict} needs evidence: sha:path:line or a PR or commit URL`,
+  r => r.verdict === 'valid' && !/^Touches:\s*\S/.test(r.touches) && 'valid needs a Touches line',
+  r => r.verdict === 'needs_triage' && !r.note?.trim() && 'needs_triage needs a note',
+]
 
-// Checks one sweep record (record.mjs's style): one error that lists every problem; returns the record.
-export function validate(record) {
-  const r = record ?? {}
-  const problems = Object.keys(FIELDS).filter(k => !FIELDS[k](r[k])).map(k => `${k}: ${JSON.stringify(r[k])}`)
-  const proofs = str(r.evidence) ? r.evidence.split(/[\s,;]+/).filter(Boolean) : []
-  if (['valid', 'done', 'outdated'].includes(r.verdict) && !(proofs.length && proofs.every(p => PROOF.test(p))))
-    problems.push(`${r.verdict} needs evidence: sha:path:line or a PR or commit URL`)
-  if (r.verdict === 'valid' && !/^Touches:\s*\S/.test(r.touches)) problems.push('valid needs a Touches line')
-  if (r.verdict === 'needs_triage' && !r.note?.trim()) problems.push('needs_triage needs a note')
-  if (problems.length) throw new Error(`invalid sweep record: ${problems.join('; ')}`)
-  return record
-}
+// Checks one sweep record, as record.mjs checks a result record; returns it.
+export const validate = record => checkRecord('sweep record', record, FIELDS, RULES)
 
 // The tickets to sweep, in batches of `batch` by repo and number, and the ready tickets left out, with the reason.
 export async function planSweep({ gh = realGh, table, narrow = [], before, batch }) {
@@ -123,14 +121,15 @@ export function report(runs) {
     runs: runs.map(({ run, brief, failure, tokens, toolCalls }) => ({ run, tickets: brief.tickets.length, failure, tokens, toolCalls })) }
 }
 
-// The report as the one #17 comment's body.
+// The report as the one #17 comment's body: the checked fields and the driver's run reasons. GLM's notes are model
+// prose and stay out (rules.md, rule 9); Claude reads them in the JSON report.
 export function markdown({ records, counts, tokens, toolCalls, runs }) {
   const cell = s => String(s).replace(/\s+/g, ' ').replaceAll('|', '\\|')
   return [`Pipeline sweep: ${records.length} tickets · ${VERDICTS.map(v => `${counts[v]} ${v.replace('_', ' ')}`).join(', ')}`,
     `GLM ${tokens.input} in / ${tokens.output} out tokens, ${toolCalls} tool calls`,
     `Runs: ${runs.map(r => r.run + (r.failure ? ` (${r.failure.outcome}: ${cell(r.failure.reason)})` : '')).join('; ')}`,
-    '', '| Ticket | Verdict | Evidence | Touches line · note |', '| --- | --- | --- | --- |',
-    ...records.map(r => `| ${r.ticket} | ${r.verdict} | ${cell(r.evidence)} | ${cell([r.touches, r.note].filter(Boolean).join(' · '))} |`),
+    '', '| Ticket | Verdict | Evidence | Touches line |', '| --- | --- | --- | --- |',
+    ...records.map(r => `| ${r.ticket} | ${r.verdict} | ${cell(r.evidence)} | ${cell(r.touches)} |`),
   ].join('\n') + '\n'
 }
 
@@ -227,8 +226,8 @@ export async function selfTest() {
   validate({ ...valid, verdict: 'outdated', touches: '', evidence: 'https://github.com/APS-Conecta/aps-common/commit/0822bc269edd' })
   validate({ ticket: valid.ticket, verdict: 'needs_triage', evidence: '', touches: '', note: 'Two designs, no pick.' })
   const bad = (record, want) => assert.throws(() => validate(record), want)
-  bad({ ...valid, verdict: 'maybe', ticket: 'aps-common#26' }, /^Error: invalid sweep record: ticket: "aps-common#26"; verdict: "maybe"$/)
-  bad({ ...valid, note: undefined }, /note: undefined/)
+  bad({ ...valid, verdict: 'maybe', ticket: 'aps-common#26' }, /^Error: invalid sweep record: ticket; verdict$/)
+  bad({ ...valid, note: undefined }, /^Error: invalid sweep record: note$/)
   bad({ ...valid, verdict: 'done', evidence: 'see lib/fold.js' }, /done needs evidence: sha:path:line or a PR or commit URL/)
   bad({ ...valid, verdict: 'outdated', evidence: '' }, /outdated needs evidence/)
   bad({ ...valid, touches: 'lib/fold.js' }, /valid needs a Touches line/)
@@ -248,18 +247,19 @@ export async function selfTest() {
     { input: 31000, output: 4100, cacheRead: 1000, cacheWrite: 0 }, 53])
   assert.deepEqual(rep.runs.map(r => [r.run, r.tickets, r.failure]), [['github-17-20261216120000-aaaa', 4, null],
     ['github-17-20261216120001-bbbb', 2, runs[1].failure]])
+  // The #17 comment holds no model prose: GLM's notes stay in the JSON report, for Claude to read.
   assert.equal(markdown(rep), `Pipeline sweep: 6 tickets · 1 valid, 1 done, 0 outdated, 4 needs triage
 GLM 31000 in / 4100 out tokens, 53 tool calls
 Runs: github-17-20261216120000-aaaa; github-17-20261216120001-bbbb (limit: GLM limit: 429: {"code":"1308","message":"Usage limit reached for 5 hour. Your limit will reset at 2026-12-16 18:00:00"})
 
-| Ticket | Verdict | Evidence | Touches line · note |
+| Ticket | Verdict | Evidence | Touches line |
 | --- | --- | --- | --- |
-| APS-Conecta/aps-common#11 | valid | 0822bc2:lib/fold.js:12-14 | Touches: lib/fold.js, tests/fold.test.js · fold() still keeps the \\| BOM. |
-| APS-Conecta/aps-common#12 | done | https://github.com/APS-Conecta/aps-common/pull/31 | slug() folds ñ since PR #31. |
-| APS-Conecta/aps-common#14 | needs_triage |  | invalid sweep record: outdated needs evidence: sha:path:line or a PR or commit URL |
-| APS-Conecta/documentation#50 | needs_triage |  | sweep agent failed |
-| APS-Conecta/farmacia#2 | needs_triage |  | sweep run failed: github-17-20261216120001-bbbb (limit) |
-| APS-Conecta/farmacia#3 | needs_triage |  | sweep run failed: github-17-20261216120001-bbbb (limit) |
+| APS-Conecta/aps-common#11 | valid | 0822bc2:lib/fold.js:12-14 | Touches: lib/fold.js, tests/fold.test.js |
+| APS-Conecta/aps-common#12 | done | https://github.com/APS-Conecta/aps-common/pull/31 |  |
+| APS-Conecta/aps-common#14 | needs_triage |  |  |
+| APS-Conecta/documentation#50 | needs_triage |  |  |
+| APS-Conecta/farmacia#2 | needs_triage |  |  |
+| APS-Conecta/farmacia#3 | needs_triage |  |  |
 `)
 
   // A ticket swept again (a later run) keeps its last record, in its first place.

@@ -32,9 +32,11 @@
 //
 // result: the RESULT line of the workflow entry's progress, checked as the workflow's part of the record, then
 //   - an agent whose agentType is not aps-worker: parked, "unguarded agent";
-//   - an agent that died on zai code 1309 or 1113: parked, "owner: GLM plan"; on 1302, 1305, 1308 or 1310: limit;
-//   - no RESULT, or one that fails the check (a crash, a stop, an unparseable end): parked, with the last events
-//     and pi's last stderr lines.
+//   - an agent that died on zai code 1309 or 1113: parked, "owner: GLM plan", needsOwner; on 1302, 1305, 1308 or
+//     1310: limit;
+//   - no RESULT, or one that fails the check (a crash, a stop, an unparseable end): parked, with the last events'
+//     types and the error messages (the agents' and pi's stderr lines that name an error).
+// A reason holds no assistant or tool text, so the coordinator may post it: an error message is cut to 200 characters.
 // tokens sums the usage of every assistant message in sessions/; toolCalls, the agents' tool calls; session is the
 // run id, which is the run's pi session id. A question's session is the newest agent session's id: the asker's.
 //
@@ -190,9 +192,9 @@ export function stop(run) {
 }
 
 // What any workflow's ended run left: `value`, its RESULT as `check` returns it (null when there is none or check
-// throws); `failure`, {outcome, reason} as the header lists (an unguarded agent, the GLM plan or limit, no value), or
-// null; the GLM `tokens` and `toolCalls`; the run's `brief`; `asker`, the newest agent session's id. result() builds
-// the ticket record on it; lib/sweep.mjs reads sweep runs with it.
+// throws); `failure`, {outcome, reason, needsOwner} as the header lists (an unguarded agent, the GLM plan or limit,
+// no value), or null; the GLM `tokens` and `toolCalls`; the run's `brief`; `asker`, the newest agent session's id.
+// result() builds the ticket record on it; lib/sweep.mjs reads sweep runs with it.
 export function output(run, check) {
   if (!ended(run)) throw new Error(`run ${run} is still running`)
   const lines = raw(join(dir(run), 'events.jsonl'))
@@ -212,26 +214,27 @@ export function output(run, check) {
   const line = progress.findLast(p => p.type === 'workflow_log' && p.message.startsWith('RESULT '))
   let r = null, invalid
   try { r = line ? check(JSON.parse(line.message.slice(7))) : null } catch (e) { invalid = e.message }
+  const cut = e => String(e).slice(0, 200)
   const code = codes => agents.find(a => codes.some(c => String(a.error).includes(`"code":"${c}"`)))?.error
   const unguarded = agents.filter(a => a.agentType !== 'aps-worker').map(a => `${a.label} (${a.agentType})`)
   const exit = events.findLast(e => e.type === 'driver_exit')
-  const tail = (data ? progress.flatMap(p => p.message ?? p.error ?? [])
-    : [...lines.filter(l => !l.includes('"extension_ui_request"')), ...raw(join(dir(run), 'stderr.log')).slice(-3)])
-    .slice(-5).map(l => l.slice(0, 300)).join(' | ')
+  const types = lines.slice(-5).map(l => parse(l)?.type ?? 'unparseable').join(', ') || 'none'
+  const errors = [...agents.flatMap(a => a.error ? [a.error] : []),
+    ...raw(join(dir(run), 'stderr.log')).filter(l => /error/i.test(l)).slice(-2)].map(cut).join(' | ')
   const end = [data && `workflow ${data.status}`, exit && (exit.signal ? `pi ${exit.signal}` : `pi exit ${exit.code ?? exit.error}`),
     events.some(e => e.type === 'driver_stop') && 'stopped'].filter(Boolean).join(', ')
-  const [outcome, reason] = unguarded.length ? ['parked', `unguarded agent: ${unguarded.join(', ')}`]
-    : code(OWNER) ? ['parked', `owner: GLM plan: ${code(OWNER)}`]
-    : code(LIMIT) ? ['limit', `GLM limit: ${code(LIMIT)}`]
-    : !r ? ['parked', `${invalid ?? 'no RESULT'} (${end || 'no end'}); last events: ${tail}`] : []
-  return { value: r, failure: outcome ? { outcome, reason } : null, tokens, toolCalls: agents.reduce((n, a) => n + (a.toolCalls ?? 0), 0),
+  const [outcome, reason, needsOwner = false] = unguarded.length ? ['parked', `unguarded agent: ${unguarded.join(', ')}`]
+    : code(OWNER) ? ['parked', `owner: GLM plan: ${cut(code(OWNER))}`, true]
+    : code(LIMIT) ? ['limit', `GLM limit: ${cut(code(LIMIT))}`]
+    : !r ? ['parked', `${invalid ?? 'no RESULT'} (${end || 'no end'}); last events: ${types}${errors ? `; errors: ${errors}` : ''}`] : []
+  return { value: r, failure: outcome ? { outcome, reason, needsOwner } : null, tokens, toolCalls: agents.reduce((n, a) => n + (a.toolCalls ?? 0), 0),
     brief: existsSync(join(dir(run), 'brief.md')) ? readFileSync(join(dir(run), 'brief.md'), 'utf8') : '', asker: heads.sort((a, b) => a.timestamp < b.timestamp ? -1 : 1).at(-1)?.id ?? null }
 }
 
 export function result(run) {
   const { value, failure, tokens, toolCalls, asker } = output(run, r => validate(r, { workflow: true }))
   const record = { outcome: 'parked', ticket: meta(run).ticket, pr: null, sha: null, tier: null, rounds: 0, ruling: '', reason: null,
-    question: null, ...value, ...failure, tokens, toolCalls, session: run }
+    question: null, ...value, ...failure, needsOwner: failure?.needsOwner === true, tokens, toolCalls, session: run }
   if (record.outcome === 'question') record.question = { ...record.question, session: asker }
   return validate(record)
 }
@@ -278,7 +281,7 @@ export async function selfTest() {
     const [ready, r] = await run('ready')
     assert.equal(status(ready), 'ended')
     assert.deepEqual(r, { outcome: 'ready', ticket: TICKET, pr: 41, sha: 'a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0', tier: 'light',
-      rounds: 1, ruling: 'Pipeline ruling: approve, no must-fix', reason: null, question: null,
+      rounds: 1, ruling: 'Pipeline ruling: approve, no must-fix', reason: null, question: null, needsOwner: false,
       tokens: { input: 29334, output: 5012, cacheRead: 92960, cacheWrite: 1200 }, toolCalls: 37, session: ready })
 
     // pi ran in RPC mode with the guard and the wrapper, from a directory whose aps-worker agent loads the guard,
@@ -324,15 +327,18 @@ export async function selfTest() {
     assert.match(l.reason, /^GLM limit: 429: \{"code":"1308","message":"Usage limit reached for 5 hour/)
     assert.equal(status(limited), 'limited')
 
-    // 1309 (plan expired) and 1113 (no balance) need the owner.
+    // 1309 (plan expired) and 1113 (no balance) need the owner: parked, marked needsOwner, the reason "owner: ...".
     const [owner, o] = await run('owner')
-    assert.deepEqual([o.outcome, o.tokens, status(owner)], ['parked', two, 'ended'])
+    assert.deepEqual([o.outcome, o.needsOwner, o.tokens, status(owner)], ['parked', true, two, 'ended'])
     assert.match(o.reason, /^owner: GLM plan: 429: \{"code":"1309"/)
+    assert.equal(r.needsOwner, false)
 
-    // A crash, cut mid-line with no RESULT, is parked with the last events as the reason.
+    // A crash, cut mid-line with no RESULT, is parked; the reason keeps the last events' types and the error messages,
+    // never the text of an assistant message or a tool result.
     const [, c] = await run('crash')
     assert.deepEqual([c.outcome, c.pr, c.tokens], ['parked', null, two])
-    assert.match(c.reason, /^no RESULT \(pi exit 1\); last events: .*\{"type":"entry_appended","entry":\{"type":"cus \| \{"type":"driver_exit","code":1,.* \| Error: provider socket hang up$/)
+    assert.equal(c.reason, 'no RESULT (pi exit 1); last events: message_end, tool_execution_end, extension_ui_request, unparseable, '
+      + 'driver_exit; errors: Error: provider socket hang up')
 
     // An agent that ran as anything but aps-worker ran without the guard: parked, even on a ready RESULT.
     const [, u] = await run('unguarded')
@@ -376,7 +382,7 @@ export async function selfTest() {
     const reused = 'farmacia-9-20261216000000-0000'
     mkdirSync(join(dir(reused), 'sessions'), { recursive: true })
     saveMeta(reused, { run: reused, ticket: 'APS-Conecta/farmacia#9', pid: process.pid, started: new Date().toISOString() })
-    assert.deepEqual([stop(reused), status(reused), result(reused).reason], [false, 'ended', 'no RESULT (no end); last events: '])
+    assert.deepEqual([stop(reused), status(reused), result(reused).reason], [false, 'ended', 'no RESULT (no end); last events: none'])
   } finally {
     for (const r of list()) stop(r)
     for (const [k, v] of Object.entries(saved)) if (v === undefined) delete process.env[k]; else process.env[k] = v
