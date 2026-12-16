@@ -27,7 +27,10 @@ const TOOL = 'this tool runs outside the guard; use bash, read, grep, find, ls, 
 const AGENT = 'pipeline agents spawn only aps-worker agents, which load this guard'
 const WORKFLOW = "only the pipeline's own workflow scripts run here"
 const GUARD = 'the guard, its scripts and nested pi runs are off limits'
-const MUTATIONS = /\b(mergePullRequest|enablePullRequestAutoMerge|enqueuePullRequest|mergeBranch)\b/
+const CONTENTS = 'API writes to repository contents and refs are blocked; commit in your clone and push a feature branch'
+const QUERY_FILE = 'a GraphQL query read from a file or stdin is blocked; pass it inline with -f query=...'
+const MERGES = /\b(mergePullRequest|enablePullRequestAutoMerge|enqueuePullRequest|mergeBranch)\b/
+const REF_WRITES = /\b(createCommitOnBranch|createRef|updateRefs?|deleteRef)\b/
 // Paths no agent reads or writes: pi's dirs (credentials, settings, agents, extensions), other credential
 // files, env files (templates such as .env.example pass) and a process's environment.
 const SECRET_PATHS = [
@@ -118,7 +121,8 @@ function gitCmd(words, cwd) {
   if (words[i] === 'credential') return SECRET
 }
 
-// gh api: a write is a method other than GET, or fields without a method (gh then POSTs).
+// gh api: a write is a method other than GET, or fields without a method (gh then POSTs). The pipeline never writes
+// contents or refs through the API, so every such write is blocked; so is a GraphQL query the command line does not show.
 function ghApi(args, cwd) {
   let method, endpoint
   const fields = []
@@ -131,12 +135,23 @@ function ghApi(args, cwd) {
     else if (['-H', '--header', '-q', '--jq', '-t', '--template', '--hostname', '--cache', '-p', '--preview'].includes(a)) i++
     else if (!a.startsWith('-')) endpoint ??= a.replace(/^\/|\?.*$/g, '')
   }
-  if (endpoint === 'graphql') return MUTATIONS.test(args.join(' ')) ? MERGE : undefined
+  if (endpoint === 'graphql') {
+    if (args.includes('--input') || fields.some(f => f.startsWith('query=@'))) return QUERY_FILE
+    const text = args.join(' ')
+    return MERGES.test(text) ? MERGE : REF_WRITES.test(text) ? CONTENTS : undefined
+  }
   if (!(method ? method.toUpperCase() !== 'GET' : fields.length)) return
   if (/\/pulls\/\d+\/merge$/.test(endpoint)) return MERGE
-  if (/\/(releases|git\/refs|git\/tags)(\/|$)|release[^/]*\/dispatches$/.test(endpoint)) return TAG
+  if (/\/releases(\/|$)|release[^/]*\/dispatches$/.test(endpoint)) return TAG
+  if (/\/(contents|git\/(refs|commits|trees|blobs|tags))(\/|$)/.test(endpoint)) return CONTENTS
   const base = fields.find(f => f.startsWith('base='))?.slice(5)
   if (/\/merges$/.test(endpoint) && (!base || defaults(cwd, 'origin').has(base))) return MERGE
+}
+
+// The words of `gh workflow run` that name the workflow: neither a flag nor a flag's value.
+function workflowNames(args) {
+  const valued = ['-r', '--ref', '-f', '--raw-field', '-F', '--field', '-R', '--repo']
+  return args.slice(args.indexOf('run') + 1).filter((a, i, xs) => !a.startsWith('-') && !valued.includes(xs[i - 1]))
 }
 
 function ghCmd(words, cwd) {
@@ -145,7 +160,7 @@ function ghCmd(words, cwd) {
   if (group === 'pr' && sub === 'merge') return MERGE
   if (group === 'auth' && (sub === 'token' || args.some(a => ['-t', '--show-token'].includes(a)))) return SECRET
   if (group === 'release' && !['list', 'view', 'download', 'verify', 'verify-asset'].includes(sub)) return TAG
-  if (group === 'workflow' && sub === 'run' && /release/i.test(args.join(' '))) return TAG
+  if (group === 'workflow' && sub === 'run' && workflowNames(args).some(w => /release/i.test(w))) return TAG
   if (group === 'api') return ghApi(args.slice(args.indexOf('api') + 1), cwd)
 }
 
