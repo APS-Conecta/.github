@@ -22,10 +22,11 @@
 // pi's workflow flag takes no args, and `pi -p` or `--mode json` end the workflow when their prompts settle, so the run is
 //   $PI_BIN --mode rpc --session-id <run> -e pipeline/pi/guard.mjs --subagents-workflow-file=<run>/wrapper.js
 // (PI_BIN defaults to the pi on PATH), started in $APS_PIPELINE_WORK with PI_CODING_AGENT_SESSION_DIR=<run>/sessions,
-// and sends no prompt. pi resolves agent files from its start directory, and a missing aps-worker falls back,
-// silently, to an unguarded general-purpose agent, so start first writes $APS_PIPELINE_WORK/.pi/agents/aps-worker.md
-// from pipeline/pi/aps-worker.md. A supervisor (this file, --supervise) owns pi: started detached (setsid, its own
-// process group), it outlives its caller. It writes pi's lines to events.jsonl, cancels any extension dialog (the
+// and sends no prompt. A missing aps-worker agent falls back, silently, to an unguarded general-purpose agent, so start
+// refuses to run unless the aps-worker agent pi would take (the start directory's .pi/agents, else
+// $PI_CODING_AGENT_DIR/agents, default ~/.pi/agent/agents) loads this checkout's guard: install.sh renders it.
+// A supervisor (this file, --supervise) owns pi: started detached (setsid, its own process group), it outlives its
+// caller. It writes pi's lines to events.jsonl, cancels any extension dialog (the
 // driver never answers one), and closes pi's stdin once the workflow's entry (subagents:workflow) is out, which
 // ends pi in order. A run ends with the supervisor (a driver_exit line, or its PID no longer running it); a live run
 // is stale when none of run.json, events.jsonl and the session files changed for 30 minutes. claims() lists the
@@ -90,12 +91,14 @@ const alive = run => {
 }
 const ended = run => raw(join(dir(run), 'events.jsonl')).some(l => parse(l)?.type === 'driver_exit') || !alive(run)
 
-function installAgent(cwd) {
-  const file = join(cwd, '.pi', 'agents', 'aps-worker.md')
-  const text = readFileSync(join(PI_DIR, 'aps-worker.md'), 'utf8').replaceAll('@APS_GUARD@', GUARD)
-  if (existsSync(file) && readFileSync(file, 'utf8') === text) return
-  mkdirSync(dirname(file), { recursive: true })
-  writeAtomic(file, text)
+// pi takes the aps-worker agent from the start directory's .pi/agents, else from its agent dir; install.sh renders the
+// latter. A run starts only when the file pi takes loads this checkout's guard.
+function checkAgent(cwd) {
+  const files = [join(cwd, '.pi'), process.env.PI_CODING_AGENT_DIR || join(homedir(), '.pi', 'agent')]
+    .map(d => join(d, 'agents', `${AGENT.agentType}.md`))
+  const file = files.find(f => existsSync(f))
+  if (!file || !readFileSync(file, 'utf8').split('\n').includes(`extensions: ["${GUARD}"]`))
+    throw new Error(`no aps-worker agent loads ${GUARD}; run pipeline/install.sh (pi reads ${file ?? files.join(', then ')})`)
 }
 
 const wrapper = (run, ticket, script, input) => `export const meta = ${JSON.stringify({ name: `aps-run-${run}`,
@@ -114,8 +117,8 @@ function launch({ ticket, brief, workflow = 'ticket.workflow.js', answer }) {
   const stamp = new Date().toISOString().replace(/\D/g, '').slice(0, 14)
   const run = `${ref.repo.replace(/^[^A-Za-z0-9]+/, '')}-${ref.number}-${stamp}-${randomBytes(2).toString('hex')}`
   const d = dir(run), cwd = work()
+  checkAgent(cwd)
   mkdirSync(join(d, 'sessions'), { recursive: true })
-  installAgent(cwd)
   writeFileSync(join(d, 'brief.md'), brief)
   writeFileSync(join(d, 'wrapper.js'), wrapper(run, ticket, script, { ticket, ...ref, brief, run, rules: readFileSync(RULES, 'utf8'),
     agent: AGENT, ...(answer ? { answer } : {}) }))
@@ -266,6 +269,7 @@ export const commands = {
 
 const ENTRY = fileURLToPath(new URL('../aps-pipeline.mjs', import.meta.url))
 const STAND_IN = fileURLToPath(new URL('../../tests/pipeline/driver/pi.mjs', import.meta.url))
+const INSTALL = fileURLToPath(new URL('../install.sh', import.meta.url))
 const TICKET = 'APS-Conecta/aps-common#26'
 
 async function settle(run, ms = 10000) {
@@ -275,12 +279,25 @@ async function settle(run, ms = 10000) {
 
 export async function selfTest() {
   const tmp = mkdtempSync(join(tmpdir(), 'aps-driver-'))
-  const env = { APS_PIPELINE_WORK: join(tmp, 'work'), APS_PIPELINE_RUNS: join(tmp, 'runs'), PI_BIN: STAND_IN }
+  const env = { APS_PIPELINE_WORK: join(tmp, 'work'), APS_PIPELINE_RUNS: join(tmp, 'runs'), PI_BIN: STAND_IN,
+    PI_CODING_AGENT_DIR: join(tmp, 'pi') }
   const saved = Object.fromEntries(Object.keys(env).map(k => [k, process.env[k]]))
   Object.assign(process.env, env)
   const brief = name => { const f = join(tmp, `${name}.md`); writeFileSync(f, `Notes for the ticket.\nstream: ${name}\n`); return f }
   const run = async name => { const id = await start(TICKET, brief(name)); await settle(id); return [id, result(id)] }
   try {
+    // No run starts until install.sh has rendered the aps-worker agent that loads this checkout's guard: pi would
+    // otherwise run every agent unguarded. A stale project agent in the start directory, which pi would pick, counts.
+    const refused = new RegExp(`^Error: no aps-worker agent loads ${GUARD}; run pipeline/install\\.sh`)
+    assert.throws(() => start(TICKET, brief('ready')), refused)
+    const install = spawnSync('bash', [INSTALL], { encoding: 'utf8', env: { ...process.env, CLAUDE_CONFIG_DIR: join(tmp, 'claude') } })
+    assert.equal(install.status, 0, install.stderr)
+    const project = join(env.APS_PIPELINE_WORK, '.pi', 'agents', 'aps-worker.md')
+    mkdirSync(dirname(project), { recursive: true })
+    writeFileSync(project, '---\nname: aps-worker\nextensions: ["/old/checkout/pipeline/pi/guard.mjs"]\n---\n')
+    assert.throws(() => start(TICKET, brief('ready')), refused)
+    rmSync(join(env.APS_PIPELINE_WORK, '.pi'), { recursive: true })
+
     // ready: the RESULT, with the GLM tokens of every agent session and the tool calls of every agent.
     const [ready, r] = await run('ready')
     assert.equal(status(ready), 'ended')
@@ -288,13 +305,14 @@ export async function selfTest() {
       rounds: 1, ruling: 'Pipeline ruling: approve, no must-fix', reason: null, question: null, needsOwner: false,
       tokens: { input: 29334, output: 5012, cacheRead: 92960, cacheWrite: 1200 }, toolCalls: 37, session: ready })
 
-    // pi ran in RPC mode with the guard and the wrapper, from a directory whose aps-worker agent loads the guard,
-    // and its sessions went to the run's folder. The wrapper bakes in the input and calls the ticket workflow.
+    // pi ran in RPC mode with the guard and the wrapper, with the aps-worker agent install.sh rendered (the driver
+    // writes none), and its sessions went to the run's folder. The wrapper bakes in the input and calls the workflow.
     const seen = raw(join(dir(ready), 'events.jsonl')).map(parse).find(e => e.type === 'stand_in')
     const wrapperFile = join(dir(ready), 'wrapper.js')
     assert.deepEqual(seen.argv, ['--mode', 'rpc', '--session-id', ready, '-e', GUARD, `--subagents-workflow-file=${wrapperFile}`])
     assert.deepEqual([seen.cwd, seen.sessionDir], [env.APS_PIPELINE_WORK, join(dir(ready), 'sessions')])
     assert.match(seen.agentFile, new RegExp(`^name: aps-worker$[^]*^extensions: \\["${GUARD}"\\]$`, 'm'))
+    assert.ok(!existsSync(project), 'the driver writes no agent file')
     const rules = readFileSync(RULES, 'utf8')
     const parsed = { owner: 'APS-Conecta', repo: 'aps-common', number: 26 }
     assert.deepEqual(seen.input, { ticket: TICKET, ...parsed, brief: 'Notes for the ticket.\nstream: ready\n', run: ready, rules, agent: AGENT })

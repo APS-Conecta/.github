@@ -2,10 +2,10 @@
 # SPDX-FileCopyrightText: 2026 APS Conecta
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-# Template of the guarded pipeline agent (APS-Conecta/.github#59). @APS_GUARD@ becomes the absolute path of
-# pipeline/pi/guard.mjs where pi-subagents finds agents: the driver (lib/driver.mjs) writes
-# $APS_PIPELINE_WORK/.pi/agents/aps-worker.md, in the directory its pi runs start from, before each run, and
-# install.sh writes ~/.pi/agent/agents/aps-worker.md.
+# Template of the guarded pipeline agent (APS-Conecta/.github#59). install.sh, its one writer, renders it to
+# $PI_CODING_AGENT_DIR/agents/aps-worker.md (default ~/.pi/agent), where pi-subagents finds agents, with @APS_GUARD@
+# set to the absolute path of pipeline/pi/guard.mjs. The driver (lib/driver.mjs) starts no run until the agent pi
+# would take loads that guard.
 # Every workflow agent() call passes agentType: 'aps-worker'; the guard refuses an Agent spawn of any other type.
 # `extensions` lists only the guard, without "*": context-mode, the MCP adapter and the other packages stay out.
 # No `model` or `thinking`, so each call's model and effort decide; no `allowed_subagents`, so no nested spawns.

@@ -5,7 +5,8 @@
 // Stand-in for `pi --mode rpc ... --subagents-workflow-file=<wrapper>` in the driver self-test (PI_BIN): it replays
 // a recorded event stream from streams.json, with no model and no network. The stream is the one a `stream: <name>`
 // line in the brief the wrapper bakes in names.
-// It first prints {"type":"stand_in", argv, cwd, input, agentFile, sessionDir}: how the driver started it.
+// It first prints {"type":"stand_in", argv, cwd, input, agentFile, sessionDir}: how the driver started it; agentFile is
+// the aps-worker agent in $PI_CODING_AGENT_DIR/agents, where pi finds it.
 // A stream item is output (an object as one JSON line; a string as is, so a crash can end mid-line), or a directive:
 //   {"stand_in": "session", "file", "lines"}  write a session file into PI_CODING_AGENT_SESSION_DIR
 //   {"stand_in": "await_ui", "id"}            wait for the extension_ui_response with that id on stdin
@@ -23,7 +24,7 @@ const input = JSON.parse(readFileSync(wrapper, 'utf8').match(/^const input = (.*
 const name = input.brief.match(/^stream: (\S+)$/m)[1]
 const stream = JSON.parse(readFileSync(new URL('streams.json', import.meta.url), 'utf8'))[name]
 const sessionDir = process.env.PI_CODING_AGENT_SESSION_DIR
-const agentFile = join(process.cwd(), '.pi/agents/aps-worker.md')
+const agentFile = join(process.env.PI_CODING_AGENT_DIR, 'agents/aps-worker.md')
 
 const lines = []
 let wake = () => {}
