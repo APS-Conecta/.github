@@ -101,23 +101,33 @@ async function signedPr(api, t) {
   return prs.nodes.find(p => signs.some(b => b.includes(p.headRefOid.slice(0, 7))))?.number
 }
 
-export async function buildQueue({ gh: api = gh, table, narrow = [], claimed = new Set() } = {}) {
-  table ??= JSON.parse(await readFile(TABLE, 'utf8'))
+export const loadTable = async () => JSON.parse(await readFile(TABLE, 'utf8'))
+
+// Open ready-for-agent issues across the org, as tickets, narrowed by a repo or refs (see the header).
+export async function readyTickets(api = gh, narrow = []) {
   const q = `org:${ORG} label:ready-for-agent is:open is:issue archived:false`
   const only = narrow.flatMap(a => a.split(',')).filter(Boolean)
     .map(a => a.includes('#') ? (a.includes('/') ? a : `${ORG}/${a}`) : a.replace(`${ORG}/`, ''))
-  const tickets = (await api('search/issues', { fields: { q, per_page: 100 }, paginate: true })).flatMap(p => p.items).map(ticket)
+  return (await api('search/issues', { fields: { q, per_page: 100 }, paginate: true })).flatMap(p => p.items).map(ticket)
     .filter(t => !only.length || only.some(a => a === t.repo || a === t.ref || a === t.spec))
+}
+
+// Why a ticket is never worked (its repo has no row or is in skip mode, or it is a spec), else null.
+export const unworkable = (t, table) => !table.repos[t.repo] ? 'repo not in repos.json'
+  : table.repos[t.repo].mode === 'skip' ? 'repo mode skip' : t.subIssues || /^spec:/i.test(t.title) ? 'spec' : null
+
+export async function buildQueue({ gh: api = gh, table, narrow = [], claimed = new Set() } = {}) {
+  table ??= await loadTable()
+  const tickets = await readyTickets(api, narrow)
   const seen = new Map(tickets.map(t => [t.ref, { state: 'open', created_at: t.created }]))
   const issue = ref => {
     if (!seen.has(ref)) seen.set(ref, api(`repos/${ref.replace('#', '/issues/')}`))
     return seen.get(ref)
   }
   const why = async t => {
+    const never = unworkable(t, table)
+    if (never) return never
     const repo = table.repos[t.repo]
-    if (!repo) return 'repo not in repos.json'
-    if (repo.mode === 'skip') return 'repo mode skip'
-    if (t.subIssues || /^spec:/i.test(t.title)) return 'spec'
     if (claimed.has(t.ref)) return 'claimed by a live run'
     if (t.native.total_blocked_by) {
       if (t.native.blocked_by) return `blocked by native dependencies (${t.native.blocked_by} open)`
@@ -166,7 +176,7 @@ function fakeGh(fx) {
 
 export async function selfTest() {
   const gh = fakeGh(JSON.parse(await readFile(FIXTURE, 'utf8')))
-  const table = JSON.parse(await readFile(TABLE, 'utf8'))
+  const table = await loadTable()
   const run = (opts = {}) => buildQueue({ gh, table: { ...table, laneCap: 5 }, ...opts })
   const reasons = q => Object.fromEntries(q.skipped.map(s => [s.ticket, s.reason]))
   const all = await run()
