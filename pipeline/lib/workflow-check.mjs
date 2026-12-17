@@ -119,10 +119,18 @@ export async function selfTest() {
   // A run after a park whose brief names a ruling file: no review; the fixer applies the file, then the sign.
   const rf = '/work/runs/farmacia-5-ruling.md'
   const re = await run({ implement: { ...IMPL, ruling_file: rf }, 'ci-wait implement 1': wait(h(1)), 'fix r1': fixed(h(1), h(2)),
-    'ci-wait r1 1': wait(h(2)), 'sign r1': signed(true, h(2)) })
+    'ci-wait r1 1': wait(h(2)), 'sign r1': signed(true, h(2)) }, { brief: `${brief}\nRuling file: ${rf}.` })
   assert.deepEqual(re.labels, ['implement', 'ci-wait implement 1', 'fix r1', 'ci-wait r1 1', 'sign r1'])
   assert.deepEqual([re.record.outcome, re.record.sha, re.record.ruling], ['ready', h(2), 'coordinator ruling; sign r1: approved'])
   assert.ok(re.brief('fix r1').includes(`1. Each change the coordinator's ruling file ${rf} lists`))
+
+  // A ruling file the brief does not name, or a quoted empty field, is no ruling and no question: the review runs.
+  const full = { 'ci-wait implement 1': wait(h(1)), 'standards r1': REVIEW, 'spec r1': REVIEW, 'neutral r1': ruling(0, h(1)) }
+  for (const im of [{ ruling_file: rf }, { ruling_file: '""', question: '""', pick: "''" }]) {
+    const nr = await run({ implement: { ...IMPL, ...im }, ...full })
+    assert.deepEqual(nr.labels, ['implement', 'ci-wait implement 1', 'standards r1', 'spec r1', 'neutral r1'])
+    assert.equal(nr.record.outcome, 'ready')
+  }
 
   // A step with no result (died, missed its schema, or hit GLM's limit) parks the run and names the step.
   const d = await run({ implement: IMPL, 'standards r1': REVIEW, 'spec r1': REVIEW })
