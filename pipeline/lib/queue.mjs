@@ -29,7 +29,8 @@
 // Lanes: the claimed tickets are `running` and hold lanes; new `lanes` take the frontier in order while running plus
 // new stay within the cap. Two tickets of one repo, running or new, share the lanes only when both have the line, no
 // entry of one covers an entry of the other, and neither names a serialized file (CHANGELOG, migrations, release
-// metadata, lockfiles). A lane ticket whose open closing PR is signed on its head goes to `signed` instead (the
+// metadata, lockfiles). A ticket with an open closing PR holds its Touches the same way until the PR merges, so a
+// signed, parked or held PR keeps its files. A lane ticket whose open closing PR is signed on its head goes to `signed` instead (the
 // coordinator's last look), and the next ticket takes the lane.
 
 import assert from 'node:assert/strict'
@@ -111,6 +112,15 @@ async function signedPr(api, t) {
   return t.signed
 }
 
+const OPEN_PRS = `query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) {
+  pullRequests(states: OPEN, first: 100) { nodes { closingIssuesReferences(first: 10) { nodes { number } } } } } }`
+
+// The numbers of a repo's tickets that an open PR closes: each holds what it touches until its PR merges.
+async function prTickets(api, repo) {
+  const { data } = await api('graphql', { fields: { query: OPEN_PRS, owner: ORG, name: repo } })
+  return new Set(data.repository.pullRequests.nodes.flatMap(p => p.closingIssuesReferences.nodes.map(i => i.number)))
+}
+
 export const loadTable = async () => JSON.parse(await readFile(TABLE, 'utf8'))
 export const laneCap = table => Math.min(table.laneCap, 5)
 
@@ -169,10 +179,12 @@ export async function buildQueue({ gh: api = gh, table, narrow = [], claimed = n
     const t = tickets.find(x => x.ref === ref) ?? ticket(await api(`repos/${ref.replace('#', '/issues/')}`))
     return { ...t, touches: touches(t) }
   }))
+  const withPr = Object.fromEntries(await Promise.all([...new Set(frontier.map(t => t.repo))].map(async r => [r, await prTickets(api, r)])))
+  const holding = tickets.filter(t => withPr[t.repo]?.has(t.number) && !claimed.has(t.ref)).map(t => ({ ...t, touches: touches(t) }))
   const lanes = [], signed = []
   for (const t of frontier) {
     if (running.length + lanes.length >= laneCap(table)) break
-    if (![...running, ...lanes].every(u => u.repo !== t.repo || apart(t, u))) continue
+    if (![...running, ...lanes, ...holding].every(u => u.repo !== t.repo || u.ref === t.ref || apart(t, u))) continue
     const pr = await signedPr(api, t)
     if (pr) signed.push({ ticket: t.ref, pr }); else lanes.push(t)
   }
@@ -199,6 +211,10 @@ function fakeGh(fx) {
     const m = path.match(/^repos\/(.+)\/issues\/(\d+)$/)
     const hit = m && (fx.issues[`${m[1]}#${m[2]}`] || fx.search.find(i => i.repository_url.endsWith(`/repos/${m[1]}`) && i.number === +m[2]))
     if (hit) return hit
+    if (path === 'graphql' && fields.query.includes('pullRequests(')) {
+      const nodes = (fx.openPrs?.[`${fields.owner}/${fields.name}`] || []).map(n => ({ closingIssuesReferences: { nodes: [{ number: n }] } }))
+      return { data: { repository: { pullRequests: { nodes } } } }
+    }
     if (path === 'graphql') {
       const empty = { closedByPullRequestsReferences: { nodes: [] }, comments: { nodes: [] } }
       return { data: { repository: { issue: fx.signs[`${fields.owner}/${fields.name}#${fields.number}`] || empty } } }
@@ -277,6 +293,13 @@ export async function selfTest() {
   assert.equal(reasons(held)['APS-Conecta/farmacia#4'], 'held by the coordinator')
   assert.deepEqual(queueOptions(['farmacia', '--hold', 'farmacia#4,APS-Conecta/aps-common#12', '--hold', 'ia#3']),
     { narrow: ['farmacia'], held: new Set(['APS-Conecta/farmacia#4', 'APS-Conecta/aps-common#12', 'APS-Conecta/ia#3']) })
+
+  // A ticket with an open closing PR holds what it touches until the PR merges, run or no run: farmacia#10's open PR
+  // keeps farmacia#3 (lib/Export/) out of the lanes, and farmacia#10 itself may resume from its PR.
+  const open = JSON.parse(await readFile(FIXTURE, 'utf8'))
+  open.openPrs = { 'APS-Conecta/farmacia': [10] }
+  assert.deepEqual((await buildQueue({ gh: fakeGh(open), table: { ...table, laneCap: 5 } })).lanes,
+    ['aps-common#14', 'farmacia#4', 'aps-common#12', 'farmacia#10', 'buscador-documental#31'].map(r => `APS-Conecta/${r}`))
 
   // An auto ticket whose open PR carries the sign on its head takes no lane: it is listed in signed, for the
   // coordinator's last look (it kept ready-for-agent, so the search finds it), and the next ticket takes the lane.
