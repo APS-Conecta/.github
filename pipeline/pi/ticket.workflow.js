@@ -61,7 +61,8 @@ const park = reason => { throw new Park(String(reason || 'no reason given').slic
 // parallel() turns a throw into null: keep the Park (or the error) as the thunk's value, then throw it again.
 const settle = thunk => () => thunk().catch(e => e)
 const rethrow = (...xs) => { for (const x of xs) if (x instanceof Error) throw x }
-const said = s => !!s && !/^\s*(none|no|n\/?a|null|false|nothing|-)?\s*\.?\s*$/i.test(String(s))
+// Quotes are stripped first: a model that writes an empty field as `""` said nothing (retro on #17, 2026-12-17).
+const said = s => !!s && !/^\s*(none|no|n\/?a|null|false|nothing|-)?\s*\.?\s*$/i.test(String(s).replace(/["'`]/g, ''))
 const numbered = xs => xs.map((x, i) => `${i + 1}. ${x}`).join('\n')
 const mainRed = n => `main is red: ${ORG}/${REPO}#${n}`
 
@@ -271,7 +272,8 @@ async function ticket() {
 
   const settled = [], once = {}
   let changes = null, early = null
-  if (said(im.ruling_file)) {
+  // Only a ruling file the brief names skips the review: one the implementer invents does not.
+  if (said(im.ruling_file) && input.brief.includes(String(im.ruling_file).trim())) {
     changes = [`Each change the coordinator's ruling file ${im.ruling_file} lists, and nothing it says not to touch.`]
     settled.push({ round: 0, required_changes: changes, rationale: 'the coordinator ruled after a park' })
     rulings.push('coordinator ruling')
