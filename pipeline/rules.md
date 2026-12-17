@@ -413,7 +413,7 @@ Each repo's seam and specifics, as the pipeline's earlier runs learned them. The
 ## After the run
 
 The coordinator acts on the result record (spec APS-Conecta/.github#57):
-- ready: it reads the ruling, and the diff when the ruling used 3 rounds, dropped a must-fix, leaves the diff over the 50-added-line cap without an owner exemption, or touches migrations, security or a release; then the last look (CI green on the exact head, the sign on that head, the PR closes the ticket, the size, no conflict, the repo's mode is auto), the merge with the repo's method, and a comment on the tracking issue APS-Conecta/.github#17. A drafts repo's PR is listed for the owner instead.
+- ready: it reads the ruling, and the diff when the ruling used 3 rounds, dropped a must-fix, leaves the diff over the 50-added-line cap (source lines only: tests and deletions don't count) without an owner exemption, or touches migrations, security or a release; then the last look (CI green on the exact head, the sign on that head, the PR closes the ticket, the size, no conflict, the repo's mode is auto), the merge with the repo's method, and a comment on the tracking issue APS-Conecta/.github#17. A drafts repo's PR is listed for the owner instead.
 - question: it answers, or asks the owner, and reruns the ticket with the answer.
 - parked: a ruling file and a rerun from the park; after a second park a Claude agent finishes the ticket under the same gates and GLM reviews; a third failure goes under «Needs owner».
 - limit: it pauses that lane and retries.
