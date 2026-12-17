@@ -329,6 +329,7 @@ Each repo's seam and specifics, as the pipeline's earlier runs learned them. The
 
 ### aps-common
 
+- From another repo's ticket (retro on .github#17, 2026-12-17): a ticket outside aps-common whose fix needs an aps-common change never opens an aps-common PR. It returns blocked, naming the change (file, function, what changes); the coordinator files it as its own aps-common ticket.
 - Seam: its own suites, as ci.yml runs them: `make test` (PHPUnit in the bare container) and the JS tests job (`node --test`, plus any self-test it gains).
 - aps-common specifics (coordinator, spec APS-Conecta/ia#110): six apps (recursos-humanos, estadistica, totem, territorio, farmacia, epidemiologia) copy its src/, js/ (minus *.test.js) and stub/OC/Hooks/Emitter.php into committed folders with `make aps-sync`, and their CI's `make aps-drift` clones aps-common's main, so any change under src/, js/ or stub/ turns every app's main red until each re-syncs: change those paths only when the ticket says so. A diff that changes them lists, in Merge Danger, each consuming repo's open PRs (`gh pr list -R APS-Conecta/<app> --state open`), since each one meets the drift on its next CI run. A ticket that must keep them unchanged proves it: shallow-clone one consuming app under your work folder, run its `make aps-drift APS=<your clone>` on your branch's head, and paste the clean result under Evidence.
 
