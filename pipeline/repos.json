@@ -1,5 +1,5 @@
 {
-  "laneCap": 5,
+  "laneCap": 3,
   "repos": {
     ".github": { "mode": "drafts", "merge": "squash", "lock": ".github-instance" },
     "aps-common": { "mode": "auto", "merge": "squash", "lock": "aps-common-instance" },
@@ -18,7 +18,7 @@
     "recursos-humanos": { "mode": "auto", "merge": "merge", "lock": "recursos-humanos-instance" },
     "side_menu": { "mode": "auto", "merge": "squash", "lock": "side_menu-instance" },
     "spreed": { "mode": "auto", "merge": "squash", "lock": "spreed-instance" },
-    "territorio": { "mode": "skip", "merge": "rebase", "lock": "territorio-instance" },
+    "territorio": { "mode": "auto", "merge": "rebase", "lock": "territorio-instance" },
     "totem": { "mode": "auto", "merge": "squash", "lock": "totem-instance" }
   }
 }

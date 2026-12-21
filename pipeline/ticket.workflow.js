@@ -1,29 +1,27 @@
 // SPDX-FileCopyrightText: 2026 APS Conecta
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// The ticket run (APS-Conecta/.github#61, spec #57): pi takes ONE ticket to a draft PR that is green and signed on
-// its exact head. A port of the pipeline's last Claude Workflow script (tr10) to pi-subagents' workflow tool, which
-// runs it unchanged. Land, merges, tracking, spec closing and retros are the coordinator's (the Claude session that
-// drives pi), so pi never merges. The steps and every rule the agents follow live in ../rules.md; each agent's
-// prompt inlines the sections its step needs. Self-test: ../lib/workflow-check.mjs.
+// The ticket run (spec APS-Conecta/.github#80): one Claude Workflow takes ONE ticket to a draft PR that is green and
+// signed on its exact head. Land, merges, tracking, spec closing and retros are the coordinator's (the Claude session
+// that starts the run), so no agent here merges. The steps and every rule the agents follow live in ../rules.md; each
+// agent's prompt inlines the sections its step needs. Sonnet builds (implement, CI wait, fix, PR-text edits); Opus
+// judges (review, ruling, sign). Self-test: ../lib/workflow-check.mjs.
 //
-// args, the input the driver's wrapper bakes in (../lib/driver.mjs):
+// input, baked in by `start` (../lib/run.mjs):
 //   ticket  'APS-Conecta/<repo>#<n>', and its parts: owner, repo, number
-//   agent   {agentType, model, effort}: every agent() call's, the driver's one setting
-//   brief   the coordinator's brief (markdown): what rules.md § Brief lists. Every agent reads it whole.
+//   brief   the coordinator's brief (markdown): what rules.md § Brief lists, an answer or a ruling included. Every
+//           agent reads it whole.
 //   run     the run id, for claim comments and scratch dir names
 //   rules   the text of ../rules.md
-//   answer  after a question, {run, question, text, session}; the driver adds it to the brief as well
 // The implementer reports what the later steps need: the clone, the PR, its branch and head, the tier, and the
 // coordinator ruling file the brief names.
 //
 // Returns the workflow's part of the result record (../lib/record.mjs): {outcome, ticket, pr, sha, tier, rounds,
-// ruling, reason, question}. outcome: ready | question | parked | already_done (reason: its evidence). `limit` is the
-// driver's: a failed agent() is null here whatever the cause, and only the run's progress entries tell GLM's rate
-// limit apart. The driver adds tokens, toolCalls and session the same way.
+// ruling, reason, question}. outcome: ready | question | parked | already_done (reason: its evidence). A failed
+// agent() is null here whatever the cause (a usage limit included) and parks the run. `end` adds the tokens.
 export const meta = {
   name: 'aps-ticket',
-  description: 'APS pipeline (APS-Conecta/.github#61): pi takes one ticket to a draft PR that is green and signed on its head',
+  description: 'APS pipeline (APS-Conecta/.github#80): one ticket to a draft PR that is green and signed on its head',
   phases: [
     { title: 'Implement', detail: 'claim, graph first, resume, test first, static gates, draft PR' },
     { title: 'CI', detail: 'conflict first, then blocking waits; a red goes to a CI fix' },
@@ -65,8 +63,10 @@ const said = s => !!s && !/^\s*(none|no|n\/?a|null|false|nothing|-)?\s*\.?\s*$/i
 const numbered = xs => xs.map((x, i) => `${i + 1}. ${x}`).join('\n')
 const mainRed = n => `main is red: ${ORG}/${REPO}#${n}`
 
+// Sonnet builds, Opus judges; the CI waits and the ruled PR-text edits are mechanical (spec #80).
 async function run(label, phase, prompt, schema) {
-  const r = await agent(prompt, { label, phase, schema, ...input.agent })
+  const judge = phase === 'Review' || phase === 'Sign', mechanical = phase === 'CI' || label.startsWith('body')
+  const r = await agent(prompt, { label, phase, schema, model: judge ? 'opus' : 'sonnet', effort: mechanical ? 'low' : 'medium' })
   if (phase === 'Review' || phase === 'Sign') state.reviewed = true
   if (r == null) park(`step "${label}" failed: no result (the agent died, missed its schema or hit a limit)`)
   return r
@@ -313,7 +313,6 @@ function brief() {
     'CI', 'Review', 'Ruling', 'Fix', 'Sign', 'Questions', 'Ticket shapes', 'Repo notes'].filter(n => !RULES[n])
   if (!REPO) return `args name no ${ORG} repo`
   if (!input.run || !String(input.brief || '').trim()) return 'args lack the run id or the brief'
-  if (!input.agent?.agentType || !input.agent.model || !input.agent.effort) return 'args lack the agent settings'
   if (missing.length) return `args.rules lacks ${missing.join(', ')}`
   return null
 }
