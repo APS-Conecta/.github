@@ -31,7 +31,6 @@ link() {
 # hook FILE: FILE's PreToolUse list keeps every hook but box-guard's, then gets this checkout's box-guard entry
 hook() {
   local file="$1" src='{}' new at cmd="node \"$PIPE/lib/box-guard.mjs\""
-  command -v jq >/dev/null || die "jq is required to edit $file"
   [ -f "$file" ] && src="$(<"$file")"
   new="$(jq --arg cmd "$cmd" '.hooks.PreToolUse = ([(.hooks.PreToolUse // [])[]
       | .hooks = [(.hooks // [])[] | select((.command // "") | test("box-guard\\.mjs") | not)] | select(.hooks != [])]
@@ -46,6 +45,7 @@ hook() {
 
 install() {
   local claude="${CLAUDE_CONFIG_DIR:-$HOME/.claude}" s
+  command -v jq >/dev/null || die "jq is required; install it first"
   for s in "${SKILLS[@]}"; do link "$PIPE/skills/$s" "$claude/skills/$s"; done
   hook "$claude/settings.json"
 }
@@ -92,6 +92,10 @@ self_test() {
     die "self-test: CLAUDE_CONFIG_DIR was not followed: $out"
   fi
   run --bogus 2>/dev/null && die "self-test: install took an unknown argument"
+  # Without jq, install stops before it changes anything.
+  mkdir "$home/bin" && ln -s "$(command -v dirname)" "$home/bin/"
+  out="$(env -u CLAUDE_CONFIG_DIR HOME="$home/nojq" PATH="$home/bin" "$BASH" "$PIPE/install.sh" 2>&1)" && die "self-test: install ran without jq"
+  if [[ "$out" != *"jq is required"* ]] || [ -e "$home/nojq" ]; then die "self-test: a missing jq gave: $out"; fi
   echo "install: self-test ok"
 }
 

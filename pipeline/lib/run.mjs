@@ -22,8 +22,8 @@
 // file names (readHolds; ./queue.mjs reads the same file); the lane cap stays the queue's.
 // end's tokens sum each agent log of the Workflow run (<claude>/projects/*/*/subagents/workflows/<id>/agent-*.jsonl,
 // each with a .meta.json naming its label and phase) by role, as {in, cached, out}: `cached` counts cache reads, `in`
-// new input and cache writes. A
-// missing or invalid result parks the run; its reason names fields, never the model's text.
+// new input and cache writes.
+// A missing or invalid result parks the run; its reason names fields, never the model's text.
 
 import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
@@ -75,18 +75,22 @@ export function start(ticket, brief, owner = session()) {
   if (!ref) throw new Error(`a ticket reads owner/repo#n, not ${ticket}`)
   const held = readHolds(), hold = held.get(ticket) ?? held.get(ref.repo)
   if (hold || claims().has(ticket)) throw new Error(`${ticket} is ${hold ? `held: ${hold}` : 'claimed by a live run'}`)
-  const source = readFileSync(SCRIPT, 'utf8')
-  assert.ok(source.split(INPUT).length === 2 && source.includes('export const meta'), `${SCRIPT} must hold its meta and "${INPUT}" once`)
   const stamp = new Date().toISOString().replace(/\D/g, '').slice(0, 14)
   const run = `${ref.repo.replace(/^[^A-Za-z0-9]+/, '')}-${ref.number}-${stamp}-${randomBytes(2).toString('hex')}`
   const d = dir(run), script = join(d, 'ticket.workflow.js')
-  const input = { ticket, ...ref, brief, run, rules: readFileSync(RULES, 'utf8') }
+  const baked = bake(readFileSync(SCRIPT, 'utf8'), { ticket, ...ref, brief, run, rules: readFileSync(RULES, 'utf8') })
   mkdirSync(d, { recursive: true })
   writeFileSync(join(d, 'brief.md'), brief)
-  // The Workflow tool wants the script to begin with its meta, so the header comment stays in the source.
-  writeFileSync(script, source.slice(source.indexOf('export const meta')).replace(INPUT, () => `const input = ${JSON.stringify(input)}`))
+  writeFileSync(script, baked)
   writeFileSync(join(d, 'claim.json'), json({ ticket, run, ...owner }))
   return { run, script }
+}
+
+// The ticket workflow with the run's input baked in. The Workflow tool wants the script to begin with its meta, so
+// the header comment stays in the source.
+export function bake(source, input) {
+  assert.ok(source.split(INPUT).length === 2 && source.includes('export const meta'), `the ticket workflow must hold its meta and "${INPUT}" once`)
+  return source.slice(source.indexOf('export const meta')).replace(INPUT, () => `const input = ${JSON.stringify(input)}`)
 }
 
 const list = () => existsSync(runs()) ? readdirSync(runs()).filter(r => has(r, 'claim.json') || has(r, 'result.json')).sort() : []
@@ -126,7 +130,7 @@ export function end(run, text, workflowRun) {
     value = { reason: !text.trim() ? 'no result' : e instanceof SyntaxError ? 'unparseable result' : e.message }
   }
   const record = validate({ outcome: 'parked', ticket, pr: null, sha: null, tier: null, rounds: 0, ruling: '', reason: null,
-    question: null, ...value, ticket, tokens: (workflowRun && tokens(workflowRun)) || {} })
+    question: null, ...value, ticket, tokens: tokens(workflowRun) || {} })
   writeFileSync(join(dir(run), 'result.json'), json(record))
   rmSync(join(dir(run), 'claim.json'))
   return record
@@ -142,7 +146,7 @@ export const commands = {
   async end([run, file, workflowRun]) {
     if (!workflowRun) return usage('end <run> <result-file> <workflow-run-id>')
     const record = end(run, existsSync(file) ? readFileSync(file, 'utf8') : '', workflowRun)
-    if (workflowRun && !Object.keys(record.tokens).length) console.error(`end: no agent logs for ${workflowRun}; tokens left empty`)
+    if (!Object.keys(record.tokens).length) console.error(`end: no agent logs for ${workflowRun}; tokens left empty`)
     console.log(json(record).trim())
     return 0
   },
@@ -185,6 +189,14 @@ export async function selfTest() {
     assert.equal(status(reused), 'dead')
     assert.throws(() => session(1), /no Claude Code process/)
     assert.equal(status('no-such-run'), 'unknown')
+    assert.throws(() => bake(INPUT, {}), /must hold its meta/)
+    // The CLI: end needs the workflow run id; result names a run with no result.
+    const say = console.error
+    console.error = () => {}
+    try {
+      assert.equal(await commands.end([run, 'value.json']), 2)
+      assert.equal(await commands.result(['no-such-run']), 1)
+    } finally { console.error = say }
     // start refuses a ticket a live claim holds, and one the hold file names, itself or by its repo.
     assert.throws(() => start('APS-Conecta/farmacia#5', 'b', me), /^Error: APS-Conecta\/farmacia#5 is claimed by a live run$/)
     writeFileSync(join(tmp, 'holds'), 'ia#9 · session B · question waiting\ntotem · release round · tags · not cut\n')
@@ -217,14 +229,14 @@ export async function selfTest() {
       ruling: 'neutral r1: approve', reason: null, question: null }
     // The claimed ticket wins over the one the value names.
     const rec = end(run, JSON.stringify({ ...ready, ticket: 'APS-Conecta/other#1' }), 'wf_t')
-    restoreClaude()
     assert.deepEqual(rec, { ...ready, tokens: want })
     assert.deepEqual([status(run), [...claims()], read(run, 'result.json')], ['ended', [], rec])
     assert.throws(() => end(run, '{}'), /has no claim/)
     // A missing, unparseable or invalid result parks the run; the reason names fields, never the text.
-    const parked = t => end(start('APS-Conecta/ia#4', 'b', me).run, t).reason
+    const parked = t => end(start('APS-Conecta/ia#4', 'b', me).run, t, 'wf_none').reason
     assert.deepEqual([parked(''), parked('MODEL TEXT'), parked('{"outcome":"merged"}')],
       ['no result', 'unparseable result', 'invalid result record: outcome; ticket; pr; sha; tier; rounds; ruling; reason; question'])
+    restoreClaude()
   } finally {
     restore()
     rmSync(tmp, { recursive: true, force: true })
