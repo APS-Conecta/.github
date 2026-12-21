@@ -28,17 +28,19 @@ link() {
   echo "linked $at -> $target"
 }
 
-# hook FILE: FILE's PreToolUse list keeps every entry but box-guard's, then gets this checkout's box-guard entry
+# hook FILE: FILE's PreToolUse list keeps every hook but box-guard's, then gets this checkout's box-guard entry
 hook() {
-  local file="$1" src='{}' new cmd="node \"$PIPE/lib/box-guard.mjs\""
+  local file="$1" src='{}' new at cmd="node \"$PIPE/lib/box-guard.mjs\""
+  command -v jq >/dev/null || die "jq is required to edit $file"
   [ -f "$file" ] && src="$(<"$file")"
   new="$(jq --arg cmd "$cmd" '.hooks.PreToolUse = ([(.hooks.PreToolUse // [])[]
-      | select(all(.hooks[]?; (.command // "") | test("box-guard\\.mjs") | not))]
+      | .hooks = [(.hooks // [])[] | select((.command // "") | test("box-guard\\.mjs") | not)] | select(.hooks != [])]
     + [{matcher: "Bash|Read|Grep|Glob", hooks: [{type: "command", command: $cmd}]}])' <<<"$src" 2>/dev/null)" \
     || die "$file is not valid JSON; fix it first"
   if [ -f "$file" ] && [ "$new" = "$(jq . <<<"$src")" ]; then echo "unchanged $file"; return; fi
-  mkdir -p "$(dirname "$file")"
-  printf '%s\n' "$new" > "$file.$$" && mv "$file.$$" "$file"
+  # Write through a link, so a linked settings.json stays linked.
+  mkdir -p "$(dirname "$file")" && at="$(readlink -f "$file")"
+  printf '%s\n' "$new" > "$at.$$" && mv "$at.$$" "$at"
   echo "hooked $file -> $cmd"
 }
 
@@ -72,12 +74,16 @@ self_test() {
   out="$(run 2>&1)" && die "self-test: install replaced a directory: $out"
   [[ "$out" == *"is not a link"* ]] || die "self-test: a directory in the way failed without naming it: $out"
   rm -r "$home/.claude/skills/aps-plan-review"
-  # Other settings and hooks stay; an older box-guard entry (another checkout's path) is replaced, never doubled.
-  printf '%s\n' '{"model":"opus","hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"other.sh"}]},
-    {"matcher":"Bash","hooks":[{"type":"command","command":"node /old/pipeline/lib/box-guard.mjs"}]}]}}' > "$home/.claude/settings.json"
+  # Other settings and hooks stay, in box-guard's group too; an older box-guard hook (another checkout's path) is
+  # replaced, never doubled; a linked settings.json stays linked.
+  printf '%s\n' '{"model":"opus","hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"other.sh"},
+    {"type":"command","command":"node /old/pipeline/lib/box-guard.mjs"}]}]}}' > "$home/real.json"
+  ln -sf "$home/real.json" "$home/.claude/settings.json"
   run >/dev/null
   got="$(jq -c '[.model, [.hooks.PreToolUse[].hooks[].command]]' "$home/.claude/settings.json")"
   [ "$got" = "[\"opus\",[\"other.sh\",\"node \\\"$PIPE/lib/box-guard.mjs\\\"\"]]" ] || die "self-test: settings merge gave $got"
+  [ -L "$home/.claude/settings.json" ] || die "self-test: a linked settings.json was replaced by a file"
+  rm "$home/.claude/settings.json"
   echo '{oops' > "$home/.claude/settings.json"
   out="$(run 2>&1)" && die "self-test: install took a settings.json that is not JSON: $out"
   [ "$(<"$home/.claude/settings.json")" = '{oops' ] || die "self-test: a bad settings.json was overwritten"
