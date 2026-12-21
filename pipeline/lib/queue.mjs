@@ -35,11 +35,9 @@
 
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
-import { existsSync, readFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
-import { join } from 'node:path'
 import { promisify } from 'node:util'
-import { claims, work } from './run.mjs'
+import { claims, fullRef, readHolds } from './run.mjs'
 
 const exec = promisify(execFile)
 const ORG = 'APS-Conecta'
@@ -118,15 +116,8 @@ export const loadTable = async () => JSON.parse(await readFile(TABLE, 'utf8'))
 export const laneCap = table => Math.min(table.laneCap, 5)
 
 // Repos and refs, comma or space separated, in full: `farmacia#3` -> `APS-Conecta/farmacia#3`, a repo by its name.
-const refs = args => args.flatMap(a => a.split(',')).filter(Boolean)
-  .map(a => a.includes('#') ? (a.includes('/') ? a : `${ORG}/${a}`) : a.replace(`${ORG}/`, ''))
+const refs = args => args.flatMap(a => a.split(',')).filter(Boolean).map(fullRef)
 
-// The hold file's lines as a map: repo or ref -> `<why> (<who>)`.
-export const readHolds = (text = existsSync(join(work(), 'holds')) ? readFileSync(join(work(), 'holds'), 'utf8') : '') =>
-  new Map(text.split('\n').filter(l => l.trim()).map(l => {
-    const [what, who, why] = l.split(' · ').map(x => x?.trim())
-    return [refs([what])[0], `${why || 'no reason given'} (${who || 'unknown'})`]
-  }))
 
 // Open ready-for-agent issues across the org, as tickets, narrowed by a repo or refs (see the header).
 export async function readyTickets(api = gh, narrow = []) {
@@ -274,7 +265,8 @@ export async function selfTest() {
   const narrowed = await buildQueue({ gh, table: { ...table, laneCap: 2 }, narrow: ['aps-common'], claimed: new Set(['APS-Conecta/farmacia#4']) })
   assert.deepEqual([narrowed.running, narrowed.lanes], [['APS-Conecta/farmacia#4'], ['APS-Conecta/aps-common#14']])
 
-  // The cap is repos.json's laneCap, never more than 5.
+  // The cap is repos.json's laneCap (3, spec APS-Conecta/.github#80), never more than 5.
+  assert.equal(laneCap(real), 3)
   assert.equal((await buildQueue({ gh, table: { ...table, laneCap: 9 } })).lanes.length, 5)
 
   // A held ticket, and every ticket of a held repo, is skipped with its reason and holds no lane (the hold file).
@@ -284,7 +276,8 @@ export async function selfTest() {
   assert.equal(reasons(held)['APS-Conecta/farmacia#4'], 'held: question waiting (session A)')
   assert.equal(reasons(held)['APS-Conecta/aps-common#14'], 'held: tags not cut (release round)')
   assert.ok(!held.lanes.some(l => /farmacia#4|aps-common/.test(l)), 'a held ticket takes no lane')
-  assert.deepEqual([...readHolds('ia#3')], [['APS-Conecta/ia#3', 'no reason given (unknown)']])
+  assert.deepEqual([...readHolds('ia#3\nia#5 ·s·  why · with a dot')], [['APS-Conecta/ia#3', 'no reason given (unknown)'],
+    ['APS-Conecta/ia#5', 'why · with a dot (s)']])
 
   // An auto ticket whose open PR carries the sign on its head takes no lane: it is listed in signed, for the
   // coordinator's last look (it kept ready-for-agent, so the search finds it), and the next ticket takes the lane.

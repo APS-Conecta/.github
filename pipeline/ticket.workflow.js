@@ -67,7 +67,7 @@ const mainRed = n => `main is red: ${ORG}/${REPO}#${n}`
 async function run(label, phase, prompt, schema) {
   const judge = phase === 'Review' || phase === 'Sign', mechanical = phase === 'CI' || label.startsWith('body')
   const r = await agent(prompt, { label, phase, schema, model: judge ? 'opus' : 'sonnet', effort: mechanical ? 'low' : 'medium' })
-  if (phase === 'Review' || phase === 'Sign') state.reviewed = true
+  if (judge) state.reviewed = true
   if (r == null) park(`step "${label}" failed: no result (the agent died, missed its schema or hit a limit)`)
   return r
 }

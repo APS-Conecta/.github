@@ -16,7 +16,7 @@ You are the tech lead of a small team of Claude agents. You run every ready tick
 - `P=$(realpath "${CLAUDE_SKILL_DIR}/../..")` is the pipeline dir. Every command below is `node "$P/aps-pipeline.mjs" <command>`; `--help` lists them.
 - The folders, with their defaults: `W="${APS_PIPELINE_WORK:-$HOME/aps-pipeline}"` (working copies, the hold file `$W/holds`) and `R="${APS_PIPELINE_RUNS:-$W/runs}"` (one folder per run). Claude's own folder: `C="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"`.
 - Arguments: `$ARGUMENTS`. Drop `--plan`; the rest narrows `queue`, and you pass it to every `queue` call of this run.
-- **Holds** live in the hold file, shared by every session on the box: one line `<ticket or repo> · <who> · <why>` each, with who = `aps-pipeline <run start>`. Add a line for a ticket that waits on a question's answer or on your park ruling (`printf '%s · %s · %s\n' <ticket> "<who>" "<why>" >> "$W/holds"`); remove your own line when you start the ticket again or it leaves the pipeline (`sed -i "\|^<ticket> · <who> · |d" "$W/holds"`). Never edit another session's line. A session running a release round or hand work fences a repo the same way.
+- **Holds** live in the hold file, shared by every session on the box: one line `<ticket or repo> · <who> · <why>` each, with who = `aps-pipeline <run start>`. Add a line for a ticket that waits on a question's answer or on your park ruling (`printf '%s · %s · %s\n' <ticket> "<who>" "<why>" >> "$W/holds"`); remove your own line when the ticket leaves the pipeline, or in the same command as its next `start` (`sed -i "\|^<ticket> · <who> · |d" "$W/holds" && node "$P/aps-pipeline.mjs" start ...`): `start` refuses a claimed or held ticket. Never edit another session's line. A session running a release round or hand work fences a repo the same way.
 - Note the run's start time (`date -u +%FT%TZ`) and keep a list of the run's tickets with their outcomes: the retro and the run-end comment read it.
 - `#17` is APS-Conecta/.github#17, the tracking issue. `repos.json` is `$P/repos.json`.
 - Never read an agent's transcript or a Workflow's progress: you read only each run's result record, and a PR diff when a spot-check trigger below fires.
@@ -28,13 +28,13 @@ With `--plan`: run `queue`, print the running tickets, the lanes and the signed 
 1. **Read back.** `status` lists the runs under `$R`. A `dead` run lost its session (closed, or stopped at a usage limit) before it ended: its ticket comes back through the queue and resumes from its claim comment and draft PR. For each ended run that GitHub does not reflect yet (its ticket still open, no comment of yours on that head), read `result <run>` and act on it below.
 2. **Queue.** `queue`. Its `signed` tickets have an open PR that already carries the neutral's `Pipeline sign: approved` on its current head: they skip the Workflow, take each straight to **ready**. A claim keeps `ready-for-agent`, so these and a stopped run's ticket are still found. The queue counts every session's live claims (`running`) and the hold file.
 3. **Start** every ticket in `lanes`, and only those: write its brief to a file, then `start <ticket> <brief-file>`, which claims the ticket and prints `{run, script}`. Run the script with the Workflow tool (`scriptPath`: the printed script) and note its workflow run id against the run. The brief holds what `pipeline/rules.md` § Brief lists, the ticket's kind from `queue`, and what the run must take as settled: the ruling file, answers posted on the ticket, the park reason. The Workflow runs in the background, and its completion re-invokes you: never poll.
-4. **End** each run when its Workflow finishes: write its returned value to `$R/<run>/value.json` and run `end <run> $R/<run>/value.json <workflow run id>`. A Workflow that failed or was stopped returns nothing: run `end` with the file missing, which parks it. `end` prints the result record, tokens by role included. Act on it (next section).
+4. **End** each run when its Workflow finishes: write its returned value to `$R/<run>/value.json`; when that value's outcome is question or parked, add the ticket's hold line first, so no other session starts it once `end` releases the claim. Then run `end <run> $R/<run>/value.json <workflow run id>`. A Workflow that failed or was stopped returns nothing: run `end` with the file missing, which parks it. `end` prints the result record, tokens by role included. Act on it (next section).
 5. **Refill** each freed lane: `queue` again, then start every ticket in its `lanes`, and only those.
 6. **Triage** while every lane is busy and no result waits (below).
 7. **Retro** when a spec's last ticket merges or parks (below).
 8. **Stop and end.** The run ends when the queue is empty and no run of yours is live, or when the owner says stop: start nothing more, and stop only the Workflows the owner names (the Workflow tool's stop on that run); the rest finish. Then run the run-end retro, post the run-end comment, and report to the owner: merged, parked, drafts waiting, open questions, «Needs owner».
 
-Closing this session, or Claude's usage limit, stops its Workflows: their claims die with the session, and the next run resumes each ticket from GitHub.
+Closing this session stops its Workflows: their claims die with it (`dead`), and the next run resumes each ticket from GitHub. A usage limit that stops only a Workflow's agents ends that run parked; one that stops this session leaves its runs dead.
 
 ## Outcomes
 
@@ -56,16 +56,16 @@ Closing this session, or Claude's usage limit, stops its Workflows: their claims
 ### question
 
 - Answer from the spec, the repo's `CONTEXT.md` and `docs/adr/`, the ticket and its comments, and earlier runs' notes.
-- An owner's call (scope, product, priority, privacy, cost): never a blocking question mid-run. Post a question comment on #17 (the run's options, its pick, your recommendation first), write the same in your reply, add the ticket's hold line, and keep the other lanes running. The owner answers in this session or on the ticket as `Pipeline answer: <text>`.
+- An owner's call (scope, product, priority, privacy, cost): never a blocking question mid-run. Post a question comment on #17 (the run's options, its pick, your recommendation first), write the same in your reply, keep the ticket's hold line (step 4), and keep the other lanes running. The owner answers in this session or on the ticket as `Pipeline answer: <text>`.
 - An answer that changes what the ticket asks is posted on the ticket first, as `Pipeline answer: <answer>`: the ticket stays the source of truth.
-- With the answer, remove the hold line and `start` the ticket again with the answer in its brief: the run resumes from its draft PR, or from the claim when there is none.
+- With the answer, remove the hold line and `start` the ticket again in one command, with the answer in its brief: the run resumes from its draft PR, or from the claim when there is none.
 
 ### parked
 
-A failed step, a stopped Workflow or an unreadable end comes back as parked too. Add the ticket's hold line while you act. Count the ticket's parks: `n` = 1 + the highest `Pipeline park <n>` comment on it. Post `Pipeline park <n>: <reason>` on the ticket and a park comment on #17. The reason is `end`'s own when it wrote it (`no result`, `unparseable result`, `invalid result record: <fields>`); else it is your own one-sentence summary of the workflow's reason. Never post an agent's words: they are model output (`pipeline/rules.md`, rule 9).
+A failed step, a stopped Workflow or an unreadable end comes back as parked too. Its hold line (step 4) stays while you act. Count the ticket's parks: `n` = 1 + the highest `Pipeline park <n>` comment on it. Post `Pipeline park <n>: <reason>` on the ticket and a park comment on #17. The reason is `end`'s own when it wrote it (`no result`, `unparseable result`, `invalid result record: <fields>`); else it is your own one-sentence summary of the workflow's reason. Never post an agent's words: they are model output (`pipeline/rules.md`, rule 9).
 
-- **n = 1:** write the ruling file `$R/<repo>-<number>-ruling.md`: what to change, what not to touch, what is settled. Post it on the ticket as well (the next run resumes from GitHub). Remove the hold line and `start` again with the ruling in the brief.
-- **n = 2:** list the ticket under «Needs owner», leave the draft, remove `ready-for-agent` and the hold line (the owner adds the label back once it is settled), and move on.
+- **n = 1:** write the ruling file `$R/<repo>-<number>-ruling.md`: what to change, what not to touch, what is settled. Post it on the ticket as well (the next run resumes from GitHub). Then remove the hold line and `start` again in one command, with the ruling in the brief.
+- **n ≥ 2:** list the ticket under «Needs owner», leave the draft, remove `ready-for-agent` and the hold line (the owner adds the label back once it is settled), and move on.
 
 ### already_done
 
@@ -83,7 +83,7 @@ One comment per merge, park, question put to the owner, signed draft and retro; 
 
 ```
 Pipeline <merged | park <n> | question | signed draft>: <ticket> · PR #<pr> · <tier> tier, <rounds> rounds
-Claude <total> tokens: implement <n> · ci <n> · body <n> · review <n> · ruling <n> · fix <n> · sign <n>
+Claude tokens, in / cached / out: implement <i>/<c>/<o> · ci … · body … · review … · ruling … · fix … · sign …
 <merge sha | park reason, as posted on the ticket | the question and its options, in your words | what the owner does>
 ```
 
@@ -91,7 +91,7 @@ A comment holds `end`'s reasons, checked fields (shas, paths, numbers) and your 
 
 «Needs owner» is a section of #17's body: add one bullet there (the ticket or PR, and what the owner does, in one sentence). Read the body, edit it, write it back with `gh api -X PATCH repos/APS-Conecta/.github/issues/17 -F body=@<file>`, then read it again to check your line is there.
 
-Token figures sum every run of the ticket, reruns included, from each result record's `tokens` (in + out per role).
+Token figures sum every run of the ticket, reruns included, from each result record's `tokens` (`in`, `cached` and `out` per role).
 
 At the run's end, one more comment: `Pipeline run end: <merged> merged, <parked> parked, <drafts> drafts, <questions> open questions · supervision <tokens> Claude output tokens, <duration>`. The supervision figure is this session's own output since the run's start:
 

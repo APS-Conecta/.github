@@ -11,7 +11,7 @@
 //   ruling     a short summary of the last ruling ("" when none)
 //   reason     why the run parked (set for parked), else null
 //   question   {text, options: [string], pick} when outcome is question, else null
-//   tokens     {<role>: {in, out}}: the Claude tokens of the run's agents by role                (end)
+//   tokens     {<role>: {in, cached, out}}: the Claude tokens of the run's agents by role        (end)
 //
 // validate(record) checks a whole record; validate(record, {workflow: true}) checks the workflow's value, which has
 // no tokens. Both throw one error that lists every problem, and return the record.
@@ -38,7 +38,7 @@ const FIELDS = {
   ruling: str,
   reason: v => v === null || (str(v) && v.trim() !== ''),
   question: v => v === null || (str(v?.text) && Array.isArray(v.options) && v.options.every(str) && str(v.pick)),
-  tokens: v => !!v && typeof v === 'object' && Object.values(v).every(t => count(t?.in) && count(t?.out)),
+  tokens: v => !!v && typeof v === 'object' && Object.values(v).every(t => count(t?.in) && count(t?.cached) && count(t?.out)),
 }
 
 const RULES = [
@@ -69,14 +69,14 @@ export function selfTest() {
   // The one parser of a ticket ref.
   assert.deepEqual([parseRef('APS-Conecta/aps-common#26'), parseRef('aps-common#26'), parseRef('APS-Conecta/a#b')],
     [{ owner: 'APS-Conecta', repo: 'aps-common', number: 26 }, null, null])
-  const full = { ...ready, tokens: { implement: { in: 1, out: 2 }, ruling: { in: 3, out: 0 } } }
+  const full = { ...ready, tokens: { implement: { in: 1, cached: 5, out: 2 }, ruling: { in: 3, cached: 0, out: 0 } } }
   validate(full)
   validate({ ...full, tokens: {} })
   validate({ ...ready, outcome: 'question', pr: null, sha: null, tier: null, rounds: 0,
     question: { text: 'Which parser?', options: ['csv', 'xlsx'], pick: 'csv' } }, { workflow: true })
   const bad = (record, opts, want) => assert.throws(() => validate(record, opts), want)
   bad({ ...ready, tokens: undefined }, {}, /^Error: invalid result record: tokens$/)
-  bad({ ...full, tokens: { implement: { in: 1 } } }, {}, /^Error: invalid result record: tokens$/)
+  bad({ ...full, tokens: { implement: { in: 1, out: 2 } } }, {}, /^Error: invalid result record: tokens$/)
   bad({ ...ready, outcome: 'merged' }, { workflow: true }, /^Error: invalid result record: outcome$/)
   bad({ ...ready, ticket: 'aps-common#26', rounds: 4 }, { workflow: true }, /^Error: invalid result record: ticket; rounds$/)
   // The message names the fields, never their values: a result's text is the model's and may not reach a comment.

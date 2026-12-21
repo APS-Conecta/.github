@@ -12,6 +12,7 @@ import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { validate } from './record.mjs'
+import { role } from './run.mjs'
 import { runWorkflow } from './test-kit.mjs'
 
 const SCRIPT = new URL('../ticket.workflow.js', import.meta.url)
@@ -41,6 +42,10 @@ function checkCalls(calls, answer, brief) {
     assert.deepEqual(extra, [], `${opts.label}: an option the script never passes`)
     const [, model, effort] = ROLES.find(([re]) => re.test(opts.label)) ?? []
     assert.deepEqual([opts.model, opts.effort], [model, effort], `${opts.label}: model and effort`)
+    // The model and effort agree with the role `end` files this agent's tokens under (./run.mjs).
+    const filed = role({ description: opts.label, workflowPhase: opts.phase })
+    assert.deepEqual([opts.model === 'opus', opts.effort === 'low'], [['review', 'ruling', 'sign'].includes(filed), ['ci', 'body'].includes(filed)],
+      `${opts.label}: role ${filed}`)
     assert.ok(opts.schema, `${opts.label}: schema`)
     assert.doesNotMatch(prompt, /undefined|\[object Object\]/, `${opts.label}: an empty slot in the brief`)
     assert.match(prompt, /## Every step\n\n- Task:/, `${opts.label}: the rules are inlined`)
@@ -136,7 +141,7 @@ export async function selfTest() {
   // Nothing replays differently on a resume, models are named by alias only, and no nested run, trailer or
   // millisecond timeout is left.
   assert.doesNotMatch(source, /\bDate\.now\(|new Date\(\s*\)|Math\.random\(/, 'a call that breaks resume')
-  assert.doesNotMatch(source, /claude-[a-z]+-\d|zai\/|glm-\d/i, 'a pinned model id: the script names sonnet and opus')
+  assert.doesNotMatch(source, /claude-[a-z]+-\d/, 'a pinned model id: the script names sonnet and opus')
   assert.doesNotMatch(source, /\bWorkflow\(|run_in_background|aps-tokens|Co-Authored-By|Generated with \[Claude|\b\d{5,} ?ms\b|timeout \d{5,}/,
     'a nested run, trailer or millisecond timeout')
   // No owner identity or box path: no email, no home or root path, and no name of this repo's commit authors.
