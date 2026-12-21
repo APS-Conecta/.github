@@ -118,7 +118,6 @@ export const laneCap = table => Math.min(table.laneCap, 5)
 // Repos and refs, comma or space separated, in full: `farmacia#3` -> `APS-Conecta/farmacia#3`, a repo by its name.
 const refs = args => args.flatMap(a => a.split(',')).filter(Boolean).map(fullRef)
 
-
 // Open ready-for-agent issues across the org, as tickets, narrowed by a repo or refs (see the header).
 export async function readyTickets(api = gh, narrow = []) {
   const q = `org:${ORG} label:ready-for-agent is:open is:issue archived:false`

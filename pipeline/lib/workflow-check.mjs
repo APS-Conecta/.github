@@ -21,10 +21,10 @@ const RULES = new URL('../rules.md', import.meta.url)
 const OPTION_KEYS = new Set(['label', 'phase', 'schema', 'model', 'effort'])
 // The workflow's part of the result record (./record.mjs); `end` adds the tokens.
 const RECORD = ['outcome', 'ticket', 'pr', 'sha', 'tier', 'rounds', 'ruling', 'reason', 'question']
-// Each agent's model and effort by its label (spec #80): the waits and PR-text edits are mechanical, Sonnet builds,
-// Opus judges. First match wins.
-const ROLES = [[/^(ci-wait|body)\b| rerun$/, 'sonnet', 'low'], [/^(implement|fix|ci-fix)\b/, 'sonnet', 'medium'],
-  [/^(standards|spec|review|neutral|sign)\b/, 'opus', 'medium']]
+// Each agent's model and effort by the role `end` files its tokens under (./run.mjs, spec #80): the waits and PR-text
+// edits are mechanical, Sonnet builds, Opus judges.
+const MODELS = { ci: ['sonnet', 'low'], body: ['sonnet', 'low'], implement: ['sonnet', 'medium'], fix: ['sonnet', 'medium'],
+  review: ['opus', 'medium'], ruling: ['opus', 'medium'], sign: ['opus', 'medium'] }
 const STEPS = ['Claim', 'Graph first', 'Resume', 'Test first', 'Static gates', 'Draft PR', 'CI', 'Review', 'Fix', 'Sign']
 
 // The canned result fits the call's schema: every required field, of its type and enum.
@@ -40,12 +40,8 @@ function checkCalls(calls, answer, brief) {
   for (const { prompt, opts } of calls) {
     const extra = Object.keys(opts).filter(k => !OPTION_KEYS.has(k))
     assert.deepEqual(extra, [], `${opts.label}: an option the script never passes`)
-    const [, model, effort] = ROLES.find(([re]) => re.test(opts.label)) ?? []
-    assert.deepEqual([opts.model, opts.effort], [model, effort], `${opts.label}: model and effort`)
-    // The model and effort agree with the role `end` files this agent's tokens under (./run.mjs).
     const filed = role({ description: opts.label, workflowPhase: opts.phase })
-    assert.deepEqual([opts.model === 'opus', opts.effort === 'low'], [['review', 'ruling', 'sign'].includes(filed), ['ci', 'body'].includes(filed)],
-      `${opts.label}: role ${filed}`)
+    assert.deepEqual([opts.model, opts.effort], MODELS[filed], `${opts.label}: model and effort for role ${filed}`)
     assert.ok(opts.schema, `${opts.label}: schema`)
     assert.doesNotMatch(prompt, /undefined|\[object Object\]/, `${opts.label}: an empty slot in the brief`)
     assert.match(prompt, /## Every step\n\n- Task:/, `${opts.label}: the rules are inlined`)
