@@ -37,7 +37,7 @@ import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { readFile } from 'node:fs/promises'
 import { promisify } from 'node:util'
-import { claims, fullRef, readHolds } from './run.mjs'
+import { claims, fullRef, laneCap, readHolds } from './run.mjs'
 
 const exec = promisify(execFile)
 const ORG = 'APS-Conecta'
@@ -113,7 +113,6 @@ async function signedPr(api, t) {
 }
 
 export const loadTable = async () => JSON.parse(await readFile(TABLE, 'utf8'))
-export const laneCap = table => Math.min(table.laneCap, 5)
 
 // Repos and refs, comma or space separated, in full: `farmacia#3` -> `APS-Conecta/farmacia#3`, a repo by its name.
 const refs = args => args.flatMap(a => a.split(',')).filter(Boolean).map(fullRef)
