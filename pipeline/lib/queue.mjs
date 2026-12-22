@@ -264,8 +264,8 @@ export async function selfTest() {
   const narrowed = await buildQueue({ gh, table: { ...table, laneCap: 2 }, narrow: ['aps-common'], claimed: new Set(['APS-Conecta/farmacia#4']) })
   assert.deepEqual([narrowed.running, narrowed.lanes], [['APS-Conecta/farmacia#4'], ['APS-Conecta/aps-common#14']])
 
-  // The cap is repos.json's laneCap (3, spec APS-Conecta/.github#80), never more than 5.
-  assert.equal(laneCap(real), 3)
+  // The cap is repos.json's laneCap (5), never more than 5.
+  assert.equal(laneCap(real), 5)
   assert.equal((await buildQueue({ gh, table: { ...table, laneCap: 9 } })).lanes.length, 5)
 
   // A held ticket, and every ticket of a held repo, is skipped with its reason and holds no lane (the hold file).
