@@ -126,6 +126,15 @@ export async function selfTest() {
   assert.deepEqual([re.record.outcome, re.record.sha, re.record.ruling], ['ready', h(2), 'coordinator ruling; sign r1: approved'])
   assert.ok(re.brief('fix r1').includes(`1. Each change the coordinator's ruling file ${rf} lists`))
 
+  // A step with no result (died, missed its schema, or hit a usage limit) parks the run and names the step.
+  const d = await run({ implement: IMPL, 'standards r1': REVIEW, 'spec r1': REVIEW })
+  assert.deepEqual([d.record.outcome, d.record.pr, d.record.sha], ['parked', 7, h(1)])
+  assert.match(d.record.reason, /^step "ci-wait implement 1" failed/)
+
+  // A bad brief (here, rules without § Brief) parks before any agent runs.
+  const b = await run({}, { rules: rules.replace('\n## Brief\n', '\n## Brief notes\n') })
+  assert.deepEqual([b.labels, b.record.outcome, b.record.reason], [[], 'parked', 'bad brief: args.rules lacks Brief'])
+
   // Only slow checks still pending and none failed: the run ends waiting, with no park; a pending check that is not
   // slow still parks.
   const slow = ['Clean-machine acceptance', 'A staging certificate']
@@ -137,15 +146,6 @@ export async function selfTest() {
   assert.match(w.brief('ci-wait implement 1'), /Slow checks, each a check whose name starts with: «Clean-machine acceptance», «A staging certificate»\./)
   const wp = await run({ ...review1, 'ci-wait implement 1': queued(['Clean-machine acceptance / VM', 'Static gates']) }, { slow })
   assert.deepEqual([wp.record.outcome, wp.record.reason], ['parked', 'CI still running after the waiter (implement): waited 4 min'])
-
-  // A step with no result (died, missed its schema, or hit a usage limit) parks the run and names the step.
-  const d = await run({ implement: IMPL, 'standards r1': REVIEW, 'spec r1': REVIEW })
-  assert.deepEqual([d.record.outcome, d.record.pr, d.record.sha], ['parked', 7, h(1)])
-  assert.match(d.record.reason, /^step "ci-wait implement 1" failed/)
-
-  // A bad brief (here, rules without § Brief) parks before any agent runs.
-  const b = await run({}, { rules: rules.replace('\n## Brief\n', '\n## Brief notes\n') })
-  assert.deepEqual([b.labels, b.record.outcome, b.record.reason], [[], 'parked', 'bad brief: args.rules lacks Brief'])
 
   // Nothing replays differently on a resume, models are named by alias only, and no nested run, trailer or
   // millisecond timeout is left.
