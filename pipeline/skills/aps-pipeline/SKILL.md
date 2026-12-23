@@ -56,6 +56,7 @@ Closing this session stops its Workflows: their claims die with it (`dead`), and
 ### question
 
 - Answer from the spec, the repo's `CONTEXT.md` and `docs/adr/`, the ticket and its comments, and earlier runs' notes.
+- Every claim about code in an answer (what a function, route or command does) cites `path:line` at a named sha, read at that sha (`git show <sha>:<path>`); the spec alone never backs one. A claim you cannot cite that way goes to the owner.
 - An owner's call (scope, product, priority, privacy, cost): never a blocking question mid-run. Post a question comment on #17 (the run's options, its pick, your recommendation first), write the same in your reply, keep the ticket's hold line (step 4), and keep the other lanes running. The owner answers in this session or on the ticket as `Pipeline answer: <text>`.
 - An answer that changes what the ticket asks is posted on the ticket first, as `Pipeline answer: <answer>`: the ticket stays the source of truth.
 - With the answer, remove the hold line and `start` the ticket again in one command, with the answer in its brief: the run resumes from its draft PR, or from the claim when there is none.
