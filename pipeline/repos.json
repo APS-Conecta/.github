@@ -3,7 +3,6 @@
   "repos": {
     ".github": { "mode": "drafts", "merge": "squash", "lock": ".github-instance" },
     "aps-common": { "mode": "auto", "merge": "squash", "lock": "aps-common-instance" },
-    "buscador-documental": { "mode": "auto", "merge": "squash", "lock": "buscador-documental-instance" },
     "Databases": { "mode": "auto", "merge": "squash", "lock": "Databases-instance" },
     "documentation": { "mode": "auto", "merge": "squash", "lock": "documentation-instance" },
     "epidemiologia": { "mode": "auto", "merge": "squash", "lock": "epidemiologia-instance" },

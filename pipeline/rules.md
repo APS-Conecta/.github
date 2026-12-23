@@ -331,11 +331,6 @@ Each repo's seam and specifics, as the pipeline's earlier runs learned them. The
 - Seam: its own suites, as ci.yml runs them: `make test` (PHPUnit in the bare container) and the JS tests job (`node --test`, plus any self-test it gains).
 - aps-common specifics (coordinator, spec APS-Conecta/ia#110): six apps (recursos-humanos, estadistica, totem, territorio, farmacia, epidemiologia) copy its src/, js/ (minus *.test.js) and stub/OC/Hooks/Emitter.php into committed folders with `make aps-sync`, and their CI's `make aps-drift` clones aps-common's main, so any change under src/, js/ or stub/ turns every app's main red until each re-syncs: change those paths only when the ticket says so. A diff that changes them lists, in Merge Danger, each consuming repo's open PRs (`gh pr list -R APS-Conecta/<app> --state open`), since each one meets the drift on its next CI run. A ticket that must keep them unchanged proves it: shallow-clone one consuming app under your work folder, run its `make aps-drift APS=<your clone>` on your branch's head, and paste the clean result under Evidence.
 
-### buscador-documental
-
-- Seam: its CI on the PR's head (php, js, smoke, install); for buscador/legal/, every control the pack cites points to the test or file at a pinned sha that proves it.
-- buscador-documental specifics (owner rulings): the repo runs in auto mode since 2026-12-16 (the owner's ruling): push only your ticket's branch, never to main; never merge, mark ready, or edit the title or body of any PR but your own (the coordinator merges). buscador/legal/ holds drafts only: nothing in it states an opinion, approval or sign-off. It is English except the staff notices, which are Spanish (formal usted).
-
 ### Databases
 
 - Seam: guard.yml's pull_request run; AGENTS.md and docs/agents/.

@@ -204,10 +204,10 @@ function fakeGh(fx) {
 
 export async function selfTest() {
   const gh = fakeGh(JSON.parse(await readFile(FIXTURE, 'utf8')))
-  // The real table, with buscador-documental pinned to drafts and territorio to skip: the cases don't follow live modes.
+  // The real table, with Databases pinned to drafts and territorio to skip: the cases don't follow live modes.
   const real = await loadTable()
-  const bd = { ...real.repos['buscador-documental'], mode: 'drafts' }
-  const table = { ...real, repos: { ...real.repos, 'buscador-documental': bd, territorio: { ...real.repos.territorio, mode: 'skip' } } }
+  const bd = { ...real.repos['Databases'], mode: 'drafts' }
+  const table = { ...real, repos: { ...real.repos, 'Databases': bd, territorio: { ...real.repos.territorio, mode: 'skip' } } }
   const run = (opts = {}) => buildQueue({ gh, table: { ...table, laneCap: 5 }, ...opts })
   const reasons = q => Object.fromEntries(q.skipped.map(s => [s.ticket, s.reason]))
   const all = await run()
@@ -224,23 +224,23 @@ export async function selfTest() {
   assert.ok(queued.includes('APS-Conecta/farmacia#3'), 'closed native blockers win over an open body line')
   assert.ok(queued.includes('APS-Conecta/farmacia#6'), 'a closed Blocked by line holds nothing')
 
-  // A skip repo (territorio, pinned above) and a repo outside the table are skipped; buscador-documental is drafts.
+  // A skip repo (territorio, pinned above) and a repo outside the table are skipped; Databases is drafts.
   assert.equal(why['APS-Conecta/territorio#20'], 'repo mode skip')
   assert.equal(why['APS-Conecta/pwm#1'], 'repo not in repos.json')
-  assert.deepEqual(all.frontier.find(f => f.ticket === 'APS-Conecta/buscador-documental#31'),
-    { ticket: 'APS-Conecta/buscador-documental#31', title: 'Chunker', kind: 'enhancement', spec: null, mode: 'drafts',
-      merge: 'squash', lock: 'buscador-documental-instance', touches: ['buscador/chunk/'] })
+  assert.deepEqual(all.frontier.find(f => f.ticket === 'APS-Conecta/Databases#31'),
+    { ticket: 'APS-Conecta/Databases#31', title: 'Chunker', kind: 'enhancement', spec: null, mode: 'drafts',
+      merge: 'squash', lock: 'Databases-instance', touches: ['lib/chunk/'] })
 
   // A drafts ticket whose open PR has "Pipeline sign: approved" on its head is skipped; a sign on an older head is not.
-  assert.equal(why['APS-Conecta/buscador-documental#30'], 'drafts PR #40 signed on its head')
+  assert.equal(why['APS-Conecta/Databases#30'], 'drafts PR #40 signed on its head')
 
   // Order: bugs, enhancements, docs (labels, else the title's prefix); then the oldest spec, then the oldest ticket.
   assert.deepEqual(queued, ['aps-common#14', 'farmacia#4', 'aps-common#12', 'farmacia#3', 'farmacia#10', 'farmacia#13',
-    'aps-common#11', 'buscador-documental#31', 'documentation#50', 'farmacia#6'].map(r => `APS-Conecta/${r}`))
+    'aps-common#11', 'Databases#31', 'documentation#50', 'farmacia#6'].map(r => `APS-Conecta/${r}`))
 
   // Lanes, cap 5: farmacia#10 overlaps farmacia#3 (lib/Export/), farmacia#13 names CHANGELOG.md, aps-common#11 has
   // no Touches line; the cap then stops documentation#50 and farmacia#6. A cap of 1 takes the head.
-  assert.deepEqual(all.lanes, ['aps-common#14', 'farmacia#4', 'aps-common#12', 'farmacia#3', 'buscador-documental#31']
+  assert.deepEqual(all.lanes, ['aps-common#14', 'farmacia#4', 'aps-common#12', 'farmacia#3', 'Databases#31']
     .map(r => `APS-Conecta/${r}`))
   assert.deepEqual((await buildQueue({ gh, table: { ...table, laneCap: 1 } })).lanes, ['APS-Conecta/aps-common#14'])
 
@@ -259,7 +259,7 @@ export async function selfTest() {
   assert.equal(reasons(claimed)['APS-Conecta/farmacia#3'], 'claimed by a live run')
   assert.ok(!claimed.frontier.some(f => f.ticket === 'APS-Conecta/farmacia#3'))
   assert.deepEqual([claimed.running, claimed.lanes], [['APS-Conecta/farmacia#3'],
-    ['aps-common#14', 'farmacia#4', 'aps-common#12', 'buscador-documental#31'].map(r => `APS-Conecta/${r}`)])
+    ['aps-common#14', 'farmacia#4', 'aps-common#12', 'Databases#31'].map(r => `APS-Conecta/${r}`)])
   // A running ticket outside the narrowed queue still counts against the cap.
   const narrowed = await buildQueue({ gh, table: { ...table, laneCap: 2 }, narrow: ['aps-common'], claimed: new Set(['APS-Conecta/farmacia#4']) })
   assert.deepEqual([narrowed.running, narrowed.lanes], [['APS-Conecta/farmacia#4'], ['APS-Conecta/aps-common#14']])
@@ -281,8 +281,8 @@ export async function selfTest() {
   // An auto ticket whose open PR carries the sign on its head takes no lane: it is listed in signed, for the
   // coordinator's last look (it kept ready-for-agent, so the search finds it), and the next ticket takes the lane.
   const signs = JSON.parse(await readFile(FIXTURE, 'utf8'))
-  signs.signs['APS-Conecta/aps-common#12'] = signs.signs['APS-Conecta/buscador-documental#30']
+  signs.signs['APS-Conecta/aps-common#12'] = signs.signs['APS-Conecta/Databases#30']
   const signed = await buildQueue({ gh: fakeGh(signs), table: { ...table, laneCap: 5 } })
   assert.deepEqual([signed.signed, signed.lanes], [[{ ticket: 'APS-Conecta/aps-common#12', pr: 40 }],
-    ['aps-common#14', 'farmacia#4', 'farmacia#3', 'buscador-documental#31', 'documentation#50'].map(r => `APS-Conecta/${r}`)])
+    ['aps-common#14', 'farmacia#4', 'farmacia#3', 'Databases#31', 'documentation#50'].map(r => `APS-Conecta/${r}`)])
 }
