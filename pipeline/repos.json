@@ -17,6 +17,7 @@
     "IntraVox": { "mode": "auto", "merge": "squash", "lock": "IntraVox-instance" },
     "recursos-humanos": { "mode": "auto", "merge": "merge", "lock": "recursos-humanos-instance" },
     "side_menu": { "mode": "auto", "merge": "squash", "lock": "side_menu-instance" },
+    "sitio": { "mode": "auto", "merge": "squash", "lock": "sitio-instance" },
     "spreed": { "mode": "auto", "merge": "squash", "lock": "spreed-instance" },
     "territorio": { "mode": "auto", "merge": "rebase", "lock": "territorio-instance" },
     "totem": { "mode": "auto", "merge": "squash", "lock": "totem-instance" }
