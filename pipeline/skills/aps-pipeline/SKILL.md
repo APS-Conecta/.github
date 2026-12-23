@@ -64,7 +64,7 @@ Closing this session stops its Workflows: their claims die with it (`dead`), and
 
 A failed step, a stopped Workflow or an unreadable end comes back as parked too. Its hold line (step 4) stays while you act. Count the ticket's parks: `n` = 1 + the highest `Pipeline park <n>` comment on it. Post `Pipeline park <n>: <reason>` on the ticket and a park comment on #17. The reason is `end`'s own when it wrote it (`no result`, `unparseable result`, `invalid result record: <fields>`); else it is your own one-sentence summary of the workflow's reason. Never post an agent's words: they are model output (`pipeline/rules.md`, rule 9).
 
-- **n = 1:** write the ruling file `$R/<repo>-<number>-ruling.md`: what to change, what not to touch, what is settled. Post it on the ticket as well (the next run resumes from GitHub). Then remove the hold line and `start` again in one command, with the ruling in the brief.
+- **n = 1:** write the ruling file `$R/<repo>-<number>-ruling.md`: what to change, what not to touch, what is settled. When the parked run's record has a ruling (its `ruling` field names a neutral ruling or sign), the file and the brief each carry the line `Ruled head: <the record's full sha>`, and the next run applies the file with no review; a park before any ruling (a start check, red CI, a conflict, a limit) gets no such line, and the next run reviews as usual. Post it on the ticket as well (the next run resumes from GitHub). Then remove the hold line and `start` again in one command, with the ruling in the brief.
 - **n ≥ 2:** list the ticket under «Needs owner», leave the draft, remove `ready-for-agent` and the hold line (the owner adds the label back once it is settled), and move on.
 
 ### already_done
