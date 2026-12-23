@@ -291,7 +291,7 @@ The neutral signs the edits made on top of the head it last read: a fixer's, a C
 ## Questions
 
 - Ask instead of guessing when the ticket is unclear (two readings of an acceptance criterion lead to different code, or an input it needs is missing) or two designs compete (each meets the ticket; they differ in files, stored data or what a person sees).
-- First read the ticket's comments, its spec, the repo's CONTEXT.md and its ADRs: a question they answer is not a question.
+- First read the ticket's comments, its spec, the repo's CONTEXT.md and its ADRs: a question they answer is not a question. The question quotes each line of them you checked (the issue or path, and the line) and says why those lines leave both readings open; when one of them picks a reading, follow it and do not ask (retro of spec recursos-humanos#111, lesson 3).
 - Ask before writing code; the claim stays in place.
 - Return question (one sentence a person answers without reading the code), options (2 to 4, one line each, naming what it changes) and pick (the option you recommend, copied word for word from options). Post nothing: the coordinator answers from the spec, the ADRs and the ticket notes, asks the owner when it is the owner's call, and posts on the ticket an answer that changes its scope.
 - The answer comes back in the brief of the next run, and it is binding.
