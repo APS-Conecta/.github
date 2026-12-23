@@ -71,6 +71,10 @@ A failed step, a stopped Workflow or an unreadable end comes back as parked too.
 
 Check the result's evidence (sha, file, line) on the default branch. Close the ticket as completed with one comment, `Pipeline: already done at <sha>: <file:line>, <why in a few words>`, and remove `ready-for-agent`.
 
+### waiting
+
+Only the repo's slow checks (`slow` in `repos.json`) still run on the PR's head, and none failed. Post nothing (no park, no ruling, no #17 comment) and keep the hold line (step 4). Watch that PR's checks in the background, `gh pr checks <pr> -R APS-Conecta/<repo> --watch --interval 300` with the Bash tool's `run_in_background`: its exit re-invokes you. Then remove the hold line and `start` the ticket again in one command, its brief naming the draft PR and the head that waited: the run resumes from that PR, and its CI waiter reads the concluded checks.
+
 ## Drafts repos
 
 A `drafts` repo's ticket gets every last-look check except the mode check. Leave its PR a signed draft: never mark it ready, never merge it. List it under «Needs owner» as `signed draft, the owner merges: <PR>`. The queue skips it from then on.

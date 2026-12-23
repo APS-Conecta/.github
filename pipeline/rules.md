@@ -27,8 +27,9 @@ Each run ends with one result record:
   - `ready`: the draft PR is green and signed on its exact head;
   - `question`: the run asks the coordinator, with options and its pick;
   - `parked`: a step failed or returned nothing, a ruling was contested, CI stayed red, main is red, or 3 rounds left gaps; the reason names the step;
-  - `already_done`: a merged commit on main already does what the ticket asks.
-- ticket, PR and head sha; tier and rounds; a ruling summary; the park reason (for `already_done`, its evidence) or the question (with its options and pick). `end` adds the Claude tokens by role.
+  - `already_done`: a merged commit on main already does what the ticket asks;
+  - `waiting`: only the repo's slow checks (`slow` in `pipeline/repos.json`) still run on the head and none failed; the coordinator restarts the run once they conclude (retro run-end 2026-12-21, lesson 1).
+- ticket, PR and head sha; tier and rounds; a ruling summary; the park reason (for `already_done`, its evidence; for `waiting`, the slow checks) or the question (with its options and pick). `end` adds the Claude tokens by role.
 
 ## Brief
 
@@ -204,7 +205,8 @@ The waiter:
 - Jobs to rerun, from a sign's rerun_jobs, each «<run id>/<job id>» (retro 41b lesson 3): rerun exactly those (`gh run rerun <run id> --job <job id> -R APS-Conecta/<repo>`) before the wait; rerun nothing else.
 - Wait until no check on the PR's current head is pending: `timeout 270 gh pr checks <pr> -R APS-Conecta/<repo> --watch --interval 60`, repeated until it exits by itself.
 - A required check with no run, or a run with 0 jobs, 10 min after the head's push (`gh run list -R APS-Conecta/<repo> --commit <full 40-character head sha>`, since a short sha lists nothing; then `gh run view <id> --json jobs`) is stuck: close and reopen the PR (`gh pr close <pr>`, then `gh pr reopen <pr>`), which starts a run on the same head; when no run starts within 2 min, report it in failed as stuck.
-- Then read the checks once (`gh pr checks <pr> -R APS-Conecta/<repo> --json name,state,link`): green when every check is SUCCESS or SKIPPED; failed lists each other one as «<check name>: <state> <job URL>».
+- Then read the checks once (`gh pr checks <pr> -R APS-Conecta/<repo> --json name,state,link`): green when every check is SUCCESS or SKIPPED; failed lists each other concluded one as «<check name>: <state> <job URL>», and pending_checks the name of each one still pending.
+- Slow checks (retro run-end 2026-12-21, lesson 1): when your prompt names slow checks, read the checks once after each wait call; when every check still pending is slow and none failed, stop waiting and return pending=true with them in pending_checks. The run then ends `waiting`, with no park.
 - When green, fill the PR body's CI spans: for each `<!--ci:<check name>-->…<!--/ci-->` span, set its inner text to «<conclusion> (run <run id>, job <job id>)» from that check's entry and link, keeping both markers; read no job log. Write the body once (safe writes, § Every step) only when a span changed. A body write re-fires the pull_request workflows that list type `edited` (retros rr1c-1, rr2a-1): after writing, list the head's runs again (`gh run list -R APS-Conecta/<repo> --commit <full head sha> --json databaseId,workflowName,createdAt,status`), wait the same way on each run created after the write, and report green only from the checks read after those concluded.
 
 A red (the CI fix agent, with the `diagnosing-bugs` skill):
