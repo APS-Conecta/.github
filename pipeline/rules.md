@@ -32,10 +32,11 @@ Each run ends with one result record:
 
 ## Brief
 
-The coordinator writes each run's brief, and every agent of the run reads it whole. It holds:
+The coordinator writes each run's brief, starting from the skeleton `aps-pipeline.mjs brief <ticket>` prints, and every agent of the run reads it whole. It holds:
 - the ticket's kind from `queue` (bug, enhancement or docs) and its parent spec, when it has one;
 - the repo's row of `pipeline/repos.json` as `queue` lists it: mode, merge method and instance lock, the lock as a file, `<work dir>/locks/<lock>.lock`;
 - the clone to work in, `<work dir>/<repo>-<number>`;
+- the ticket's Touches line («none listed» without one) and the 50-line cap: exempt, citing the `Pipeline answer:` on the ticket or its spec, or the ticket's «Line cap: owner exemption» line, that grants it; else it holds (retro run-end 2026-12-21, lesson 2);
 - the org graph's `graph.json`, when the box has one;
 - a tier, when the coordinator sets one;
 - when the ticket ran before: its open draft PR and branch, the park reason, the coordinator's ruling file, and each answer to its questions.
