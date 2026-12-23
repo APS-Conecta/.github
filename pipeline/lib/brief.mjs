@@ -3,8 +3,8 @@
 //
 // brief <ticket>: the skeleton of a run's brief, the lines of ../rules.md § Brief that GitHub and ../repos.json settle
 // (retro run-end 2026-12-21, lesson 2); the coordinator adds the rest. The line cap is exempt when a `Pipeline answer:`
-// on the ticket or its spec grants it (cited by URL) or the ticket body has a «Line cap: owner exemption…» line
-// (quoted); else it holds.
+// by an org member or collaborator on the ticket or its spec grants it (cited by URL) or the ticket body has a «Line
+// cap: owner exemption…» line (quoted); else it holds.
 
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
@@ -15,12 +15,12 @@ import { setEnv } from './test-kit.mjs'
 
 const issue = ref => `repos/${ref.replace('#', '/issues/')}`
 const EXEMPT_LINE = /^[\s>*-]*Line cap:\s*owner exemption\b.*$/im
-const grants = body => /^Pipeline answer:/.test(body) && /\bexempt/i.test(body) && /\bcap\b/i.test(body)
-  && !/\b(not|no|never)\b[^.\n]*\bexempt/i.test(body)
+const grants = ({ body = '', author_association: who }) => ['OWNER', 'MEMBER', 'COLLABORATOR'].includes(who)
+  && /^Pipeline answer:/.test(body) && /\bexempt/i.test(body) && /\bcap\b/i.test(body) && !/\b(not|no|never)\b[^.\n]*\bexempt/i.test(body)
 
 async function cap(api, t) {
   for (const ref of [t.ref, t.spec].filter(Boolean)) {
-    const c = (await api(`${issue(ref)}/comments`, { paginate: true })).flat().find(x => grants(x.body || ''))
+    const c = (await api(`${issue(ref)}/comments`, { paginate: true })).flat().find(grants)
     if (c) return `exempt: «${c.body.split('\n')[0].split(/(?<=\.)\s/)[0]}» (${c.html_url}).`
   }
   const line = EXEMPT_LINE.exec(t.body)
@@ -54,13 +54,14 @@ export async function selfTest() {
     const api = 'https://api.github.com/repos/APS-Conecta'
     const issueOf = (repo, number, body, parent, labels = []) => ({ repository_url: `${api}/${repo}`, number, body,
       title: `feat: ticket ${number}`, labels: labels.map(name => ({ name })), parent_issue_url: parent && `${api}/${repo}/issues/${parent}` })
-    const note = (ref, id, body) => ({ html_url: `https://github.com/${ref.replace('#', '/issues/')}#issuecomment-${id}`, body })
+    const note = (ref, id, body, who = 'MEMBER') => ({ html_url: `https://github.com/${ref.replace('#', '/issues/')}#issuecomment-${id}`, body,
+      author_association: who })
     const fake = {
       'repos/APS-Conecta/ia/issues/9': issueOf('ia', 9, 'Touches: lib/Export/, `src/export.js`\n\nLine cap: owner exemption for APS-Conecta/ia#8 (2026-12-23); keep it small.', 8),
       'repos/APS-Conecta/ia/issues/9/comments': [[note('APS-Conecta/ia#9', 1, 'Pipeline: started (run r1).')]],
       'repos/APS-Conecta/ia/issues/8/comments': [[note('APS-Conecta/ia#8', 2, 'Pipeline answer: the export writes RFC 4180 CSV.')]],
       'repos/APS-Conecta/ia/issues/10': issueOf('ia', 10, 'Touches: lib/Import/', 7),
-      'repos/APS-Conecta/ia/issues/10/comments': [[]],
+      'repos/APS-Conecta/ia/issues/10/comments': [[note('APS-Conecta/ia#10', 5, 'Pipeline answer: this ticket is exempt from the cap.', 'NONE')]],
       'repos/APS-Conecta/ia/issues/7/comments': [[], [note('APS-Conecta/ia#7', 3, 'Pipeline answer: every ticket of this spec is exempt from the 50-line cap. Source: the decision log.')]],
       'repos/APS-Conecta/farmacia/issues/5': issueOf('farmacia', 5, 'No scope line here.', null, ['bug']),
       'repos/APS-Conecta/farmacia/issues/5/comments': [[note('APS-Conecta/farmacia#5', 4, 'Pipeline answer: this ticket is not exempt from the 50-line cap.')]],
@@ -72,7 +73,8 @@ export async function selfTest() {
     // The ticket body's exemption line, with no Pipeline answer granting the cap: exempt, quoting that line.
     assert.equal(await capLine('APS-Conecta/ia#9'),
       '- Line cap: exempt: the ticket body says «Line cap: owner exemption for APS-Conecta/ia#8 (2026-12-23); keep it small.».')
-    // A Pipeline answer on the parent spec grants it: exempt, with its first sentence and URL.
+    // A Pipeline answer on the parent spec grants it: exempt, with its first sentence and URL. One by an outsider
+    // (author association NONE) on the ticket grants nothing.
     assert.equal(await capLine('APS-Conecta/ia#10'), '- Line cap: exempt: «Pipeline answer: every ticket of this spec is exempt from the'
       + ' 50-line cap.» (https://github.com/APS-Conecta/ia/issues/7#issuecomment-3).')
     // No exemption (an answer that refuses one grants nothing) and no Touches line: the whole skeleton, the cap holding.
