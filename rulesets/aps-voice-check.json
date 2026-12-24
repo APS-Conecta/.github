@@ -7,7 +7,7 @@
     "repository_name": {
       "include": [
         "buscador-documental", "documentation", "estadistica", "farmacia", "files-upload-guard",
-        "gestion-aio", "ia", "recursos-humanos", "territorio", "totem"
+        "gestion-aio", "ia", "recursos-humanos", "sitio", "territorio", "totem"
       ],
       "exclude": [],
       "protected": false
