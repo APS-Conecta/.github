@@ -12,9 +12,9 @@
 // Each run lives in $APS_PIPELINE_RUNS/<run>/ (default $APS_PIPELINE_WORK/runs; APS_PIPELINE_WORK defaults to
 // ~/aps-pipeline): brief.md, ticket.workflow.js, claim.json until end, value.json (the Workflow's value, which the
 // session writes), then result.json.
-// ticket.workflow.js is ../ticket.workflow.js with its input baked in ({ticket, owner, repo, number, brief, run, rules};
-// rules: the text of ../rules.md): the session runs it by the Workflow tool's scriptPath, so the input never passes
-// through the session's own output.
+// ticket.workflow.js is ../ticket.workflow.js with its input baked in ({ticket, owner, repo, number, brief, run, rules,
+// slow}; rules: the text of ../rules.md; slow: the repo's `slow` check names in ../repos.json, else []): the session
+// runs it by the Workflow tool's scriptPath, so the input never passes through the session's own output.
 // claim.json {ticket, run, pid, started}: pid is the nearest ancestor of `start` that runs Claude Code (the session
 // whose Workflow runs the ticket) and started its start time (/proc/<pid>/stat field 22). A claim is live while both
 // match: a session's Workflows stop with it, and a reused pid has another start time. claims() lists the tickets of
@@ -36,6 +36,7 @@ import { runWorkflow, setEnv } from './test-kit.mjs'
 
 const SCRIPT = fileURLToPath(new URL('../ticket.workflow.js', import.meta.url))
 const RULES = fileURLToPath(new URL('../rules.md', import.meta.url))
+const TABLE = new URL('../repos.json', import.meta.url)
 const INPUT = 'const input = args || {}'
 const ORG = 'APS-Conecta'
 
@@ -62,10 +63,13 @@ export const readHolds = (text = existsSync(join(workDir(), 'holds')) ? readFile
     return [fullRef(what), `${why.join(' · ') || 'no reason given'} (${who || 'unknown'})`]
   }))
 
+// A Claude Code process by its argv: `claude`, a process title that starts with it (`claude bg-spare`), or the npm cli.
+export const isClaude = argv => argv.slice(0, 2).some(a => /^claude(\s|$)/.test(basename(a)) || a.includes('claude-code'))
+
 // The Claude Code process this command runs under: the claim's owner.
 export function session(pid = process.ppid) {
   for (let n = 0; pid > 1 && n < 30; n++, pid = Number(stat(pid)?.[1])) {
-    if (cmdline(pid).slice(0, 2).some(a => basename(a) === 'claude' || a.includes('claude-code'))) return { pid, started: startTime(pid) }
+    if (isClaude(cmdline(pid))) return { pid, started: startTime(pid) }
   }
   throw new Error('start runs under no Claude Code process: run it from the session that runs the Workflow')
 }
@@ -78,7 +82,8 @@ export function start(ticket, brief, owner = session()) {
   const stamp = new Date().toISOString().replace(/\D/g, '').slice(0, 14)
   const run = `${ref.repo.replace(/^[^A-Za-z0-9]+/, '')}-${ref.number}-${stamp}-${randomBytes(2).toString('hex')}`
   const d = dir(run), script = join(d, 'ticket.workflow.js')
-  const baked = bake(readFileSync(SCRIPT, 'utf8'), { ticket, ...ref, brief, run, rules: readFileSync(RULES, 'utf8') })
+  const slow = JSON.parse(readFileSync(TABLE, 'utf8')).repos[ref.repo]?.slow || []
+  const baked = bake(readFileSync(SCRIPT, 'utf8'), { ticket, ...ref, brief, run, rules: readFileSync(RULES, 'utf8'), slow })
   mkdirSync(d, { recursive: true })
   writeFileSync(join(d, 'brief.md'), brief)
   writeFileSync(script, baked)
@@ -174,9 +179,10 @@ export async function selfTest() {
     const { run, script } = start('APS-Conecta/farmacia#5', 'Kind: enhancement.\n', me)
     const text = readFileSync(script, 'utf8')
     assert.ok(text.startsWith('export const meta = {') && !text.includes(INPUT), 'the script begins with meta, input baked')
-    const input = JSON.parse(text.split('\n').find(l => l.startsWith('const input = ')).slice('const input = '.length))
+    const baked = s => JSON.parse(readFileSync(s, 'utf8').split('\n').find(l => l.startsWith('const input = ')).slice('const input = '.length))
+    const input = baked(script)
     assert.deepEqual({ ...input, rules: input.rules.length > 0 }, { ticket: 'APS-Conecta/farmacia#5', owner: 'APS-Conecta',
-      repo: 'farmacia', number: 5, brief: 'Kind: enhancement.\n', run, rules: true })
+      repo: 'farmacia', number: 5, brief: 'Kind: enhancement.\n', run, rules: true, slow: [] })
     // The baked script runs on its own input, with no args: here its first agent fails, so it parks at that step.
     const { result: ran } = await runWorkflow(script, undefined, () => null)
     assert.deepEqual([ran.outcome, ran.ticket], ['parked', 'APS-Conecta/farmacia#5'])
@@ -188,6 +194,8 @@ export async function selfTest() {
     assert.deepEqual([...claims()], ['APS-Conecta/farmacia#5'])
     assert.equal(status(reused), 'dead')
     assert.throws(() => session(1), /no Claude Code process/)
+    for (const argv of [['claude'], ['/usr/bin/claude', '--bg'], ['claude bg-spare', '--bg-spare'], ['node', '/x/claude-code/cli.js']]) assert.ok(isClaude(argv), argv[0])
+    for (const argv of [['bash', '-c'], ['claudette'], ['/bin/sh', 'claude.sh']]) assert.ok(!isClaude(argv), argv[0])
     assert.equal(status('no-such-run'), 'unknown')
     assert.throws(() => bake(INPUT, {}), /must hold its meta/)
     // The CLI: end needs the workflow run id; result names a run with no result.
@@ -232,6 +240,11 @@ export async function selfTest() {
     assert.deepEqual(rec, { ...ready, tokens: want })
     assert.deepEqual([status(run), [...claims()], read(run, 'result.json')], ['ended', [], rec])
     assert.throws(() => end(run, '{}'), /has no claim/)
+    // start bakes the repo's slow checks from repos.json; end keeps a waiting record as it is, with no park.
+    const g = start('APS-Conecta/gestion-aio#9', 'b', me)
+    assert.deepEqual(baked(g.script).slow, ['Clean-machine acceptance', 'Clean-machine restore', 'A staging certificate'])
+    const waiting = { ...ready, ticket: 'APS-Conecta/gestion-aio#9', outcome: 'waiting', reason: 'slow checks pending: Clean-machine acceptance' }
+    assert.deepEqual([end(g.run, JSON.stringify(waiting), 'wf_none'), [...claims()]], [{ ...waiting, tokens: {} }, []])
     // A missing, unparseable or invalid result parks the run; the reason names fields, never the text.
     const parked = t => end(start('APS-Conecta/ia#4', 'b', me).run, t, 'wf_none').reason
     assert.deepEqual([parked(''), parked('MODEL TEXT'), parked('{"outcome":"merged"}')],
