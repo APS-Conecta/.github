@@ -1,29 +1,29 @@
 // SPDX-FileCopyrightText: 2026 APS Conecta
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// The ticket run (APS-Conecta/.github#61, spec #57): pi takes ONE ticket to a draft PR that is green and signed on
-// its exact head. A port of the pipeline's last Claude Workflow script (tr10) to pi-subagents' workflow tool, which
-// runs it unchanged. Land, merges, tracking, spec closing and retros are the coordinator's (the Claude session that
-// drives pi), so pi never merges. The steps and every rule the agents follow live in ../rules.md; each agent's
-// prompt inlines the sections its step needs. Self-test: ../lib/workflow-check.mjs.
+// The ticket run (spec APS-Conecta/.github#80): one Claude Workflow takes ONE ticket to a draft PR that is green and
+// signed on its exact head. Land, merges, tracking, spec closing and retros are the coordinator's (the Claude session
+// that starts the run), so no agent here merges. The steps and every rule the agents follow live in ../rules.md; each
+// agent's prompt inlines the sections its step needs. Sonnet builds (implement, CI wait, fix, PR-text edits); Opus
+// judges (review, ruling, sign). Self-test: ../lib/workflow-check.mjs.
 //
-// args, the input the driver's wrapper bakes in (../lib/driver.mjs):
+// input, baked in by `start` (../lib/run.mjs):
 //   ticket  'APS-Conecta/<repo>#<n>', and its parts: owner, repo, number
-//   agent   {agentType, model, effort}: every agent() call's, the driver's one setting
-//   brief   the coordinator's brief (markdown): what rules.md § Brief lists. Every agent reads it whole.
+//   brief   the coordinator's brief (markdown): what rules.md § Brief lists, an answer or a ruling included. Every
+//           agent reads it whole.
 //   run     the run id, for claim comments and scratch dir names
 //   rules   the text of ../rules.md
-//   answer  after a question, {run, question, text, session}; the driver adds it to the brief as well
+//   slow    the names the repo's slow checks start with (../repos.json), [] when it lists none
 // The implementer reports what the later steps need: the clone, the PR, its branch and head, the tier, and the
 // coordinator ruling file the brief names.
 //
 // Returns the workflow's part of the result record (../lib/record.mjs): {outcome, ticket, pr, sha, tier, rounds,
-// ruling, reason, question}. outcome: ready | question | parked | already_done (reason: its evidence). `limit` is the
-// driver's: a failed agent() is null here whatever the cause, and only the run's progress entries tell GLM's rate
-// limit apart. The driver adds tokens, toolCalls and session the same way.
+// ruling, reason, question}. outcome: ready | question | parked | already_done (reason: its evidence) | waiting
+// (reason: the slow checks still running). A failed agent() is null here whatever the cause (a usage limit included)
+// and parks the run. `end` adds the tokens.
 export const meta = {
   name: 'aps-ticket',
-  description: 'APS pipeline (APS-Conecta/.github#61): pi takes one ticket to a draft PR that is green and signed on its head',
+  description: 'APS pipeline (APS-Conecta/.github#80): one ticket to a draft PR that is green and signed on its head',
   phases: [
     { title: 'Implement', detail: 'claim, graph first, resume, test first, static gates, draft PR' },
     { title: 'CI', detail: 'conflict first, then blocking waits; a red goes to a CI fix' },
@@ -40,6 +40,7 @@ const TEST_SKILL = '`tdd` for an enhancement, `diagnosing-bugs` for a bug (the k
 
 const input = args || {}
 const REPO = input.owner === ORG ? input.repo : null
+const SLOW = input.slow || []
 const RULES = sections(input.rules || '', '## ')
 // What the run knows of its PR so far; the record reports it.
 const state = { clone: null, pr: null, branch: null, head: null, tier: null, rounds: 0, reviewed: false }
@@ -57,6 +58,14 @@ function sections(text, mark) {
 }
 
 class Park extends Error {}
+// The run ends waiting, not parked: only slow checks still run on its head and none failed (retro run-end 2026-12-21,
+// lesson 1). The coordinator restarts it once they conclude.
+class Wait extends Park {}
+const isSlow = name => SLOW.some(s => name.startsWith(s))
+const waitSlow = ci => {
+  if (ci.pending && !ci.failed.length && ci.pending_checks.length && ci.pending_checks.every(isSlow))
+    throw new Wait(`slow checks pending: ${SLOW.filter(s => ci.pending_checks.some(n => n.startsWith(s))).join(', ')}`)
+}
 const park = reason => { throw new Park(String(reason || 'no reason given').slice(0, 600)) }
 // parallel() turns a throw into null: keep the Park (or the error) as the thunk's value, then throw it again.
 const settle = thunk => () => thunk().catch(e => e)
@@ -65,9 +74,11 @@ const said = s => !!s && !/^\s*(none|no|n\/?a|null|false|nothing|-)?\s*\.?\s*$/i
 const numbered = xs => xs.map((x, i) => `${i + 1}. ${x}`).join('\n')
 const mainRed = n => `main is red: ${ORG}/${REPO}#${n}`
 
+// Sonnet builds, Opus judges; the CI waits and the ruled PR-text edits are mechanical (spec #80).
 async function run(label, phase, prompt, schema) {
-  const r = await agent(prompt, { label, phase, schema, ...input.agent })
-  if (phase === 'Review' || phase === 'Sign') state.reviewed = true
+  const judge = phase === 'Review' || phase === 'Sign', mechanical = phase === 'CI' || label.startsWith('body')
+  const r = await agent(prompt, { label, phase, schema, model: judge ? 'opus' : 'sonnet', effort: mechanical ? 'low' : 'medium' })
+  if (judge) state.reviewed = true
   if (r == null) park(`step "${label}" failed: no result (the agent died, missed its schema or hit a limit)`)
   return r
 }
@@ -81,7 +92,7 @@ const str = { type: 'string' }, int = { type: 'integer' }, bool = { type: 'boole
 const IMPL = obj({ clone: str, pr: int, branch: str, head: str, tier: { type: 'string', enum: ['full', 'light'] },
   ruling_file: str, already_done: str, question: str, options: strs, pick: str, preexisting_ticket: int, blocked: str,
   summary: str })
-const CIW = obj({ head: str, green: bool, pending: bool, failed: strs, summary: str })
+const CIW = obj({ head: str, green: bool, pending: bool, pending_checks: strs, failed: strs, summary: str })
 const FIX = obj({ head_before: str, head: str, summary: str, preexisting_ticket: int, blocked: str })
 const REVIEW = obj({ verdict: { type: 'string', enum: ['approve', 'changes'] }, findings: strs })
 const RULING = obj({ approve: bool, required_changes: strs, body_replacements: { type: 'array', items: obj({ old: str, new: str }) },
@@ -101,7 +112,7 @@ const settledText = s => s.length ? `Earlier rulings on this PR are settled; reo
 
 const IMPL_RETURN = `Return:
 - clone: the absolute path of the clone you worked in;
-- pr, branch, head: the draft PR's number (0 when there is none), its branch and its full head sha;
+- pr, branch, head: the draft PR's number (0 when there is none), its branch and its full head sha, after § Draft PR's no-conflict check;
 - tier: "full" or "light", as § Draft PR says (a tier your brief names wins);
 - ruling_file: the coordinator ruling file your brief names, else "";
 - already_done: the merged commit that already does what the ticket asks, with its evidence (sha, file:line), else "";
@@ -113,14 +124,15 @@ const IMPL_RETURN = `Return:
 const implementPrompt = () => `You implement ${input.ticket} end to end, up to a draft PR on ${ORG}/${REPO} that is ready for review. Nothing else runs on this ticket.
 ${facts()}
 ${skills('`graphify`', TEST_SKILL, '`ponytail` (the smallest change that solves the ticket)', '`pr` (the PR body)')}
-When your brief names this ticket's open draft PR (a run after a park or a question), do § Resume; a ruling file it names goes on the ticket as § Resume says, and the Fix step applies it, so change no code for it here. Else do § Claim, § Graph first, § Test first, § Static gates and § Draft PR, in order. When the ticket is unclear or two designs compete, stop before writing code, as § Questions says.
+When your brief names this ticket's open draft PR (a run after a park or a question), do § Resume; a ruling file it names goes on the ticket, and § Resume says who applies it. Else do § Claim, § Graph first, § Test first, § Static gates and § Draft PR, in order. When the ticket is unclear or two designs compete, stop before writing code, as § Questions says.
 ${IMPL_RETURN}
 
 ${rules('Every step', 'Budgets', 'Claim', 'Resume', 'Graph first', 'Test first', 'Static gates', 'Draft PR', 'Fix', 'Questions', 'Ticket shapes')}`
 
 const waitPrompt = (rerun = []) => `You are the CI waiter for draft PR #${state.pr} on ${ORG}/${REPO} (${input.ticket}). Do § CI's waiter steps and nothing else.${
-  rerun.length ? ` First rerun exactly these jobs, which ran no test: ${rerun.join(', ')}.` : ''} Run: ${input.run}.
-Return head (the full head sha you waited on), green, pending (true only if something still ran when you stopped), failed (one line per failed check, as § CI says) and summary (one line: what you waited on and for how long).
+  rerun.length ? ` First rerun exactly these jobs, which ran no test: ${rerun.join(', ')}.` : ''}${
+  SLOW.length ? ` Slow checks, each a check whose name starts with: ${SLOW.map(s => `«${s}»`).join(', ')}.` : ''} Run: ${input.run}.
+Return head (the full head sha you waited on), green, pending (true only if something still ran when you stopped), pending_checks (the name of each check still pending then, else []), failed (one line per failed check, as § CI says) and summary (one line: what you waited on and for how long).
 
 ${rules('Every step', 'CI')}`
 
@@ -180,6 +192,7 @@ async function ciGate(ph) {
     const ci = await run(`ci-wait ${ph} ${k + 1}`, 'CI', waitPrompt(), CIW)
     state.head = ci.head || state.head
     if (ci.green) return k
+    waitSlow(ci)
     if (ci.pending) park(`CI still running after the waiter (${ph}): ${ci.summary}`)
     if (k === CI_FIXES) park(`CI red after ${CI_FIXES} fixes (${ph}): ${ci.failed.join('; ')}`)
     const fx = await run(`ci-fix ${ph} ${k + 1}`, 'Fix', ciFixPrompt(ci), FIX)
@@ -214,6 +227,7 @@ async function sign(label) {
   let sg = await run(label, 'Sign', signPrompt(changes, before), SIGN)
   if (!sg.approve && sg.rerun_jobs.length) {
     const w = await run(`${label} rerun`, 'CI', waitPrompt(sg.rerun_jobs), CIW)
+    waitSlow(w)
     if (w.green) sg = await run(`${label} again`, 'Sign', signPrompt(changes, before), SIGN)
   }
   judged()
@@ -239,11 +253,13 @@ async function fix(changes, settled, round, once) {
   state.head = fx.head || state.head
 }
 
-// When every ruled change is a plain PR-body replacement, the workflow applies them with no fixer; an old that does
-// not occur exactly once goes back to the neutral once (retro rp5o lesson 3). Returns the changes left for a fixer.
+// The workflow applies the ruled PR-body replacements, which required_changes lists first (§ Ruling), with no fixer; an
+// old that does not occur exactly once goes back to the neutral once (retro rp5o lesson 3). Returns the changes left
+// for a fixer, those after the replacements (retro run-end 2026-12-21, lesson 3), or null when none are left.
 async function applyBody(r, settled, round, once) {
   let reps = r.body_replacements || [], changes = r.required_changes
-  if (!reps.length || reps.length !== changes.length) return changes
+  const unusable = () => !reps.length || reps.length > changes.length
+  if (unusable()) return changes
   let ap = await run(`body r${round}`, 'Fix', bodyPrompt(reps), BODY)
   if (!ap.applied && !once.bodyReruled) {
     once.bodyReruled = true
@@ -252,12 +268,12 @@ async function applyBody(r, settled, round, once) {
     changes = rr.required_changes
     settled[settled.length - 1] = { round, required_changes: changes, rationale: rr.rationale }
     reps = rr.body_replacements || []
-    if (!reps.length || reps.length !== changes.length) return changes
+    if (unusable()) return changes
     ap = await run(`body r${round} again`, 'Fix', bodyPrompt(reps), BODY)
   }
   if (!ap.applied) return changes
-  noteEdit(state.head, changes)
-  return null
+  noteEdit(state.head, changes.slice(0, reps.length))
+  return changes.length > reps.length ? changes.slice(reps.length) : null
 }
 
 async function ticket() {
@@ -271,10 +287,14 @@ async function ticket() {
 
   const settled = [], once = {}
   let changes = null, early = null
-  if (said(im.ruling_file)) {
+  // A coordinator ruling replaces review only when it names the pushed head it ruled on; one written for a park before
+  // any ruling has no reviewed diff behind it (retro run-end 2026-12-21, lesson 3).
+  const ruled = /^\W*Ruled head: ([0-9a-f]{40})\b/m.exec(input.brief)?.[1]
+  if (said(im.ruling_file) && ruled) {
     changes = [`Each change the coordinator's ruling file ${im.ruling_file} lists, and nothing it says not to touch.`]
     settled.push({ round: 0, required_changes: changes, rationale: 'the coordinator ruled after a park' })
     rulings.push('coordinator ruling')
+    if (ruled !== state.head) noteEdit(ruled, [`Every commit after the ruled head ${ruled}: inside the ticket, no test or gate weakened.`])
     await ciGate('implement')
   } else {
     // Round 1's review reads the draft's head while the waiter waits on it; a CI fix that moves the head drops that
@@ -313,7 +333,6 @@ function brief() {
     'CI', 'Review', 'Ruling', 'Fix', 'Sign', 'Questions', 'Ticket shapes', 'Repo notes'].filter(n => !RULES[n])
   if (!REPO) return `args name no ${ORG} repo`
   if (!input.run || !String(input.brief || '').trim()) return 'args lack the run id or the brief'
-  if (!input.agent?.agentType || !input.agent.model || !input.agent.effort) return 'args lack the agent settings'
   if (missing.length) return `args.rules lacks ${missing.join(', ')}`
   return null
 }
@@ -321,7 +340,7 @@ function brief() {
 const bad = brief()
 log(`${input.ticket || 'no ticket'}: ${bad ? 'bad brief' : 'starts'}`)
 const out = bad ? { outcome: 'parked', reason: `bad brief: ${bad}` }
-  : await ticket().catch(e => { if (e instanceof Park) return { outcome: 'parked', reason: e.message }; throw e })
+  : await ticket().catch(e => { if (e instanceof Park) return { outcome: e instanceof Wait ? 'waiting' : 'parked', reason: e.message }; throw e })
 log(`${input.ticket}: ${out.outcome}${state.pr ? ` (PR #${state.pr}, head ${state.head})` : ''}${out.reason ? `: ${out.reason}` : ''}`)
 return {
   outcome: out.outcome,

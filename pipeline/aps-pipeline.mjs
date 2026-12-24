@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 APS Conecta
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// The pipeline command (spec APS-Conecta/.github#57). Claude runs it to plan lanes and to drive pi.
+// The pipeline command (spec APS-Conecta/.github#80). Claude runs it to plan lanes and to start and read ticket runs.
 // Each module in lib/ exports `commands` (name -> async (args) => exit code) and may export
 // `selfTest` (async () => void, throws on failure). This entry only dispatches.
 //
