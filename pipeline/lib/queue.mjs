@@ -51,7 +51,7 @@ export async function gh(path, { fields = {}, paginate = false } = {}) {
   return JSON.parse((await exec('gh', args, { maxBuffer: 64 << 20 })).stdout)
 }
 
-const ticket = i => {
+export const ticket = i => {
   const repo = i.repository_url.split('/').pop()
   const parent = i.parent_issue_url?.match(/repos\/(.+)\/issues\/(\d+)$/)
   return {
@@ -71,12 +71,12 @@ function blockedByLine({ body, repo }) {
   return [...text.matchAll(/(?:([\w-]+)\/)?([\w.-]*)#(\d+)/g)].map(m => `${m[1] || ORG}/${m[2] || repo}#${m[3]}`)
 }
 
-const kind = ({ labels, title }) =>
+export const kind = ({ labels, title }) =>
   labels.includes('bug') ? 'bug' : labels.includes('enhancement') ? 'enhancement' : labels.includes('documentation') ? 'docs'
     : /^(fix|bug)[(!:]/i.test(title) ? 'bug' : /^docs[(!:]/i.test(title) ? 'docs' : 'enhancement'
 
 // The entries of the body's Touches line, or null when it has none.
-function touches({ body }) {
+export function touches({ body }) {
   const line = body.match(/^[\s>*-]*Touches\**:\**(.*)$/im)
   const list = line ? line[1].split(',').map(e => e.replace(/`/g, '').trim()).filter(Boolean) : []
   return list.length ? list : null
