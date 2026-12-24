@@ -418,4 +418,4 @@ The coordinator acts on the result record (spec APS-Conecta/.github#80):
 - question: it answers, or asks the owner, and reruns the ticket with the answer.
 - parked: a ruling file and a rerun from the park; a second park goes under «Needs owner».
 - already_done: it closes the ticket with the evidence.
-- waiting: it posts nothing, keeps the hold line, and reruns the ticket with the same brief once the slow checks conclude.
+- waiting: it posts nothing, keeps the hold line, and, once the slow checks conclude, reruns the ticket with its brief (ruling file and answers included) plus the draft PR and the head that waited.
