@@ -1,5 +1,5 @@
 {
-  "laneCap": 3,
+  "laneCap": 10,
   "repos": {
     ".github": { "mode": "drafts", "merge": "squash", "lock": ".github-instance" },
     "aps-common": { "mode": "auto", "merge": "squash", "lock": "aps-common-instance" },
@@ -11,11 +11,13 @@
     "farmacia": { "mode": "auto", "merge": "squash", "lock": "farmacia-instance" },
     "files-fulltextsearch": { "mode": "auto", "merge": "squash", "lock": "files-fulltextsearch-instance" },
     "files-upload-guard": { "mode": "auto", "merge": "squash", "lock": "files-upload-guard-instance" },
-    "gestion-aio": { "mode": "auto", "merge": "squash", "lock": "gestion-aio-instance" },
+    "gestion-aio": { "mode": "auto", "merge": "squash", "lock": "gestion-aio-instance",
+      "slow": ["Clean-machine acceptance", "Clean-machine restore", "A staging certificate"] },
     "ia": { "mode": "auto", "merge": "squash", "lock": "ia-instance" },
     "IntraVox": { "mode": "auto", "merge": "squash", "lock": "IntraVox-instance" },
     "recursos-humanos": { "mode": "auto", "merge": "merge", "lock": "recursos-humanos-instance" },
     "side_menu": { "mode": "auto", "merge": "squash", "lock": "side_menu-instance" },
+    "sitio": { "mode": "auto", "merge": "squash", "lock": "sitio-instance" },
     "spreed": { "mode": "auto", "merge": "squash", "lock": "spreed-instance" },
     "territorio": { "mode": "auto", "merge": "rebase", "lock": "territorio-instance" },
     "totem": { "mode": "auto", "merge": "squash", "lock": "totem-instance" }

@@ -22,6 +22,7 @@
 # «Escriba Virtual», the «IA» section of that name (ia's CONTEXT.md), is a name, not an imperative, also where a
 # line break and a comment's *, # or / sit between its two words. «usted» between « and » names the register
 # and is not read as one; ustedes, the plural «tú» shares in es-CL, is another word.
+# A code comment under a text path is read like any other line.
 # It skips vendored folders (node_modules, vendor and Vendor) and .git, and a binary file (one that holds a NUL
 # byte); it reads nothing outside the paths. It fails when no path is given, a path does not exist or the paths
 # hold no text file, so a wrong path can't pass on nothing.
@@ -168,6 +169,11 @@ self_test() {
       "src/Openers.vue:6: «Cambie» $tu" \
       "src/Openers.vue:8: «Descargue» $tu" \
       "src/Openers.vue:9: «Pida» $tu")" .
+
+  d="$(fixture comment)"
+  cp "$ROOT/tests/voice-fixture-fail/src/locate.js" "$d/src/locate.js"
+  must_report "an English code comment under a text path is read: it names the register and quotes a «usted» sentence" "$d" \
+    "$(printf '%s\n' "src/locate.js:5: «USTED» $tu" "src/locate.js:6: «Haga» $tu")" .
 
   d="$(fixture not-openers)"
   printf 'Pide que escriba el informe; la tecla Pulse no abre, ni (Revise ni *Guarde.\n' > "$d/src/mid.txt"

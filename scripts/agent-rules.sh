@@ -41,9 +41,9 @@ SOURCE_REPO="$ORG/.github"
 REMOTE="${AGENT_RULES_REMOTE:-https://github.com/$ORG}"
 # What a render reads: a change to any of them makes a new source commit.
 SOURCE_PATHS=(agents scripts/agent-rules.sh .github/workflows/agent-rules.yml)
-# The target repos of spec APS-Conecta/.github#30.
+# The target repos of spec APS-Conecta/.github#30, plus sitio (APS-Conecta/sitio#1).
 TARGETS=(.github Databases IntraVox aps-common documentation epidemiologia estadistica
-  eurooffice farmacia files-fulltextsearch files-upload-guard gestion-aio ia recursos-humanos side_menu territorio
+  eurooffice farmacia files-fulltextsearch files-upload-guard gestion-aio ia recursos-humanos side_menu sitio territorio
   totem)
 START_PREFIX='<!-- aps-agent-rules: start '
 END_MARKER='<!-- aps-agent-rules: end -->'
