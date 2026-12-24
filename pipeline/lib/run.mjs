@@ -63,10 +63,13 @@ export const readHolds = (text = existsSync(join(workDir(), 'holds')) ? readFile
     return [fullRef(what), `${why.join(' · ') || 'no reason given'} (${who || 'unknown'})`]
   }))
 
+// A Claude Code process by its argv: `claude`, a process title that starts with it (`claude bg-spare`), or the npm cli.
+export const isClaude = argv => argv.slice(0, 2).some(a => /^claude(\s|$)/.test(basename(a)) || a.includes('claude-code'))
+
 // The Claude Code process this command runs under: the claim's owner.
 export function session(pid = process.ppid) {
   for (let n = 0; pid > 1 && n < 30; n++, pid = Number(stat(pid)?.[1])) {
-    if (cmdline(pid).slice(0, 2).some(a => basename(a) === 'claude' || a.includes('claude-code'))) return { pid, started: startTime(pid) }
+    if (isClaude(cmdline(pid))) return { pid, started: startTime(pid) }
   }
   throw new Error('start runs under no Claude Code process: run it from the session that runs the Workflow')
 }
@@ -191,6 +194,8 @@ export async function selfTest() {
     assert.deepEqual([...claims()], ['APS-Conecta/farmacia#5'])
     assert.equal(status(reused), 'dead')
     assert.throws(() => session(1), /no Claude Code process/)
+    for (const argv of [['claude'], ['/usr/bin/claude', '--bg'], ['claude bg-spare', '--bg-spare'], ['node', '/x/claude-code/cli.js']]) assert.ok(isClaude(argv), argv[0])
+    for (const argv of [['bash', '-c'], ['claudette'], ['/bin/sh', 'claude.sh']]) assert.ok(!isClaude(argv), argv[0])
     assert.equal(status('no-such-run'), 'unknown')
     assert.throws(() => bake(INPUT, {}), /must hold its meta/)
     // The CLI: end needs the workflow run id; result names a run with no result.
