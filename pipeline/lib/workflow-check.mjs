@@ -17,6 +17,7 @@ import { runWorkflow } from './test-kit.mjs'
 
 const SCRIPT = new URL('../ticket.workflow.js', import.meta.url)
 const RULES = new URL('../rules.md', import.meta.url)
+const SKILL = new URL('../skills/aps-pipeline/SKILL.md', import.meta.url)
 // The agent() options the script may pass.
 const OPTION_KEYS = new Set(['label', 'phase', 'schema', 'model', 'effort'])
 // The workflow's part of the result record (./record.mjs); `end` adds the tokens.
@@ -118,13 +119,41 @@ export async function selfTest() {
   assert.equal(p.record.reason, 'sign gaps after 3 rounds: gap')
   assert.match(p.brief('fix r2'), /make exactly these changes \(§ Fix\):\n1\. gap\n/)
 
-  // A run after a park whose brief names a ruling file: no review; the fixer applies the file, then the sign.
+  // A run after a park whose brief names a ruling file and the head it ruled on: no review; the fixer applies the
+  // file, then the sign.
   const rf = '/work/runs/farmacia-5-ruling.md'
   const re = await run({ implement: { ...IMPL, ruling_file: rf }, 'ci-wait implement 1': wait(h(1)), 'fix r1': fixed(h(1), h(2)),
-    'ci-wait r1 1': wait(h(2)), 'sign r1': signed(true, h(2)) })
+    'ci-wait r1 1': wait(h(2)), 'sign r1': signed(true, h(2)) }, { brief: `${brief}\nRuling file: ${rf}.\nRuled head: ${h(1)}` })
   assert.deepEqual(re.labels, ['implement', 'ci-wait implement 1', 'fix r1', 'ci-wait r1 1', 'sign r1'])
   assert.deepEqual([re.record.outcome, re.record.sha, re.record.ruling], ['ready', h(2), 'coordinator ruling; sign r1: approved'])
   assert.ok(re.brief('fix r1').includes(`1. Each change the coordinator's ruling file ${rf} lists`))
+
+  // Commits after the ruled head (here, up to h(2)), which no judge has read: the sign reads them too, from the ruled head.
+  const mv = await run({ implement: { ...IMPL, head: h(2), ruling_file: rf }, 'ci-wait implement 1': wait(h(2)), 'fix r1': fixed(h(2), h(3)),
+    'ci-wait r1 1': wait(h(3)), 'sign r1': signed(true, h(3)) }, { brief: `${brief}\nRuling file: ${rf}.\nRuled head: ${h(1)}` })
+  assert.match(mv.brief('sign r1'), new RegExp(`on top of ${h(1)};[\\s\\S]*1\\. Every commit after the ruled head ${h(1)}: .*\n2\\. Each change the coordinator's ruling file`))
+
+  // The coordinator takes that head from the last ruling or sign comment: the record's sha can be a later fix's.
+  assert.match(readFileSync(SKILL, 'utf8'), /`Ruled head: <full sha>` \(the head the ticket's last «Pipeline ruling» or «Pipeline sign» comment names, not the record's sha/)
+
+  // A ruling file with no ruled head (a park before any ruling, so no reviewed diff) still runs the review.
+  const nr = await run({ implement: { ...IMPL, ruling_file: rf }, 'ci-wait implement 1': wait(h(1)), 'standards r1': REVIEW,
+    'spec r1': REVIEW, 'neutral r1': ruling(0, h(1)) }, { brief: `${brief}\nRuling file: ${rf}.` })
+  assert.deepEqual([nr.labels, nr.record.outcome], [['implement', 'ci-wait implement 1', 'standards r1', 'spec r1', 'neutral r1'], 'ready'])
+
+  // One body replacement and two changes: the workflow applies the replacement, then the fixer gets only the two, and
+  // the sign reads all three.
+  const mixed = { ...ruling(3, h(1)), required_changes: ['PR body: «old» => «new»', 'change 1', 'change 2'],
+    body_replacements: [{ old: 'old', new: 'new' }] }
+  const bf = await run({ implement: IMPL, 'ci-wait implement 1': wait(h(1)), 'standards r1': REVIEW, 'spec r1': REVIEW,
+    'neutral r1': mixed, 'body r1': { applied: true, detail: '1 of 1' }, 'fix r1': fixed(h(1), h(2)), 'ci-wait r1 1': wait(h(2)),
+    'sign r1': signed(true, h(2)) })
+  assert.deepEqual(bf.labels, ['implement', 'ci-wait implement 1', 'standards r1', 'spec r1', 'neutral r1', 'body r1', 'fix r1',
+    'ci-wait r1 1', 'sign r1'])
+  assert.match(bf.brief('fix r1'), /make exactly these changes \(§ Fix\):\n1\. change 1\n2\. change 2\nTicket:/)
+  assert.match(bf.brief('sign r1'), new RegExp(`on top of ${h(1)};[\\s\\S]*1\\. PR body: «old» => «new»\n2\\. change 1\n3\\. change 2\n`))
+  // Each fixer re-reads the PR body against the head it pushed, and keeps the red proof's run id and the CI spans.
+  for (const l of ['fix r1', 'ci-fix r1 1']) assert.match(ok.brief(l), /^- After each push, re-read the PR body against your new head.*\(a red proof's run id and the `<!--ci:…-->` spans stay\)/m, l)
 
   // A step with no result (died, missed its schema, or hit a usage limit) parks the run and names the step.
   const d = await run({ implement: IMPL, 'standards r1': REVIEW, 'spec r1': REVIEW })
