@@ -99,6 +99,9 @@ export async function selfTest() {
   // The claim is a comment: the ticket keeps ready-for-agent, and the queue skips it while its run lives.
   assert.match(ok.brief('implement'), /^4\. Claim: comment «Pipeline: started \(run <run id>\)\.» on the ticket\. Leave its ready-for-agent label/m)
   assert.doesNotMatch(ok.brief('implement'), /remove-label ready-for-agent|hands the label back/)
+  // Review round 1 never reads a head that conflicts with main: the implementer checks with merge-tree last.
+  assert.match(ok.brief('implement'), /full head sha, after § Draft PR's no-conflict check;/)
+  assert.match(ok.brief('implement'), /^- No conflict before review .*`git fetch -q origin main && git merge-tree --write-tree origin\/main HEAD`/m)
   assert.ok(ok.brief('spec r1').includes('your worktree is /work/farmacia-5-spec.') && ok.brief('spec r1').includes('`code-review`'))
   assert.ok(ok.brief('ci-fix r1 1').includes('`diagnosing-bugs`') && ok.brief('fix r1').startsWith('In /work/farmacia-5 (branch feat/5-export'))
   // The sign reads every edit since the ruling, from the fixer's base: the ruled change and the CI fix.

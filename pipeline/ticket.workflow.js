@@ -112,7 +112,7 @@ const settledText = s => s.length ? `Earlier rulings on this PR are settled; reo
 
 const IMPL_RETURN = `Return:
 - clone: the absolute path of the clone you worked in;
-- pr, branch, head: the draft PR's number (0 when there is none), its branch and its full head sha;
+- pr, branch, head: the draft PR's number (0 when there is none), its branch and its full head sha, after § Draft PR's no-conflict check;
 - tier: "full" or "light", as § Draft PR says (a tier your brief names wins);
 - ruling_file: the coordinator ruling file your brief names, else "";
 - already_done: the merged commit that already does what the ticket asks, with its evidence (sha, file:line), else "";
