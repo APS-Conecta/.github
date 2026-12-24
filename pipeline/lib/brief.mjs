@@ -4,7 +4,7 @@
 // brief <ticket>: the skeleton of a run's brief, the lines of ../rules.md § Brief that GitHub and ../repos.json settle
 // (retro run-end 2026-12-21, lesson 2); the coordinator adds the rest. The line cap is exempt when a `Pipeline answer:`
 // by an org member or collaborator on the ticket or its spec grants it (cited by URL) or the ticket body has a «Line
-// cap: owner exemption…» line (quoted); else it holds.
+// cap: owner exemption…» or «Line cap: exempt…» line (quoted); else it holds.
 
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
@@ -14,14 +14,14 @@ import { workDir } from './run.mjs'
 import { setEnv } from './test-kit.mjs'
 
 const issue = ref => `repos/${ref.replace('#', '/issues/')}`
-const EXEMPT_LINE = /^[\s>*-]*Line cap:\s*owner exemption\b.*$/im
-const grants = ({ body = '', author_association: who }) => ['OWNER', 'MEMBER', 'COLLABORATOR'].includes(who)
-  && /^Pipeline answer:/.test(body) && /\bexempt/i.test(body) && /\bcap\b/i.test(body) && !/\b(not|no|never)\b[^.\n]*\bexempt/i.test(body)
+const EXEMPT_LINE = /^[\s>*-]*Line cap:\s*(owner exemption|exempt)\b.*$/im
+const grant = ({ body = '', author_association: who }) => ['OWNER', 'MEMBER', 'COLLABORATOR'].includes(who) && /^Pipeline answer\b[^:\n]*:/.test(body)
+  ? body.split(/(?<=[.?!])\s+|\n/).find(s => /\bexempt/i.test(s) && /\bcap\b/i.test(s) && !/\?|n't\b|\b(not|no|never|only|without|refused)\b/i.test(s)) : undefined
 
 async function cap(api, t) {
   for (const ref of [t.ref, t.spec].filter(Boolean)) {
-    const c = (await api(`${issue(ref)}/comments`, { paginate: true })).flat().find(grants)
-    if (c) return `exempt: «${c.body.split('\n')[0].split(/(?<=\.)\s/)[0]}» (${c.html_url}).`
+    const c = (await api(`${issue(ref)}/comments`, { paginate: true })).flat().find(grant)
+    if (c) return `exempt: «${grant(c)}» (${c.html_url}).`
   }
   const line = EXEMPT_LINE.exec(t.body)
   return line ? `exempt: the ticket body says «${line[0].trim()}».` : 'the 50-line cap holds: no owner exemption on the ticket or its spec.'
@@ -66,6 +66,11 @@ export async function selfTest() {
       'repos/APS-Conecta/farmacia/issues/5': issueOf('farmacia', 5, 'No scope line here.', null, ['bug']),
       'repos/APS-Conecta/farmacia/issues/5/comments': [[note('APS-Conecta/farmacia#5', 4, 'Pipeline answer: this ticket is not exempt from the 50-line cap.')]],
       'repos/APS-Conecta/pwm/issues/1': issueOf('pwm', 1, ''),
+      'repos/APS-Conecta/ia/issues/11': issueOf('ia', 11, 'Line cap: exempt (owner, 2026-12-23).'),
+      'repos/APS-Conecta/ia/issues/11/comments': [["isn't exempt from the cap.", 'is it exempt from the cap?', 'only its tests are exempt from the cap.']
+        .map((b, i) => note('APS-Conecta/ia#11', 6 + i, `Pipeline answer: this ticket ${b}`))],
+      'repos/APS-Conecta/ia/issues/12': issueOf('ia', 12, ''),
+      'repos/APS-Conecta/ia/issues/12/comments': [[note('APS-Conecta/ia#12', 9, 'Pipeline answer (owner, 2026-12-24): the export is not renamed. This ticket is exempt from the cap.')]],
     }
     const call = async path => { assert.ok(path in fake, `unexpected gh call: ${path}`); return fake[path] }
     const capLine = async ref => (await brief(ref, { api: call })).split('\n').find(l => l.startsWith('- Line cap: '))
@@ -77,6 +82,11 @@ export async function selfTest() {
     // (author association NONE) on the ticket grants nothing.
     assert.equal(await capLine('APS-Conecta/ia#10'), '- Line cap: exempt: «Pipeline answer: every ticket of this spec is exempt from the'
       + ' 50-line cap.» (https://github.com/APS-Conecta/ia/issues/7#issuecomment-3).')
+    // The body line in its short form; an answer that refuses the exemption, asks about it or narrows it grants nothing.
+    assert.equal(await capLine('APS-Conecta/ia#11'), '- Line cap: exempt: the ticket body says «Line cap: exempt (owner, 2026-12-23).».')
+    // An answer that names who gave it and grants the cap after another sentence: exempt, quoting the granting sentence.
+    assert.equal(await capLine('APS-Conecta/ia#12'),
+      '- Line cap: exempt: «This ticket is exempt from the cap.» (https://github.com/APS-Conecta/ia/issues/12#issuecomment-9).')
     // No exemption (an answer that refuses one grants nothing) and no Touches line: the whole skeleton, the cap holding.
     assert.equal(await brief('APS-Conecta/farmacia#5', { api: call }), [
       '# Brief: APS-Conecta/farmacia#5', '',
