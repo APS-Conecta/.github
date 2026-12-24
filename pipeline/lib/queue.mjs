@@ -266,7 +266,10 @@ export async function selfTest() {
 
   // The cap is repos.json's laneCap (10; owner, 2026-12-24), never more than 10.
   assert.equal(laneCap(real), 10)
-  assert.equal(laneCap({ laneCap: 12 }), 10)
+  const apart12 = Array.from({ length: 12 }, (_, i) => ({ number: 100 + i, title: 'T', body: `Touches: f${i}.js`,
+    created_at: '2026-10-01T00:00:00Z', repository_url: 'https://api.github.com/repos/APS-Conecta/farmacia' }))
+  const capped = await buildQueue({ gh: fakeGh({ search: apart12, issues: {}, signs: {} }), table: { ...table, laneCap: 12 } })
+  assert.equal(capped.lanes.length, 10)
 
   // A held ticket, and every ticket of a held repo, is skipped with its reason and holds no lane (the hold file).
   const holds = readHolds('farmacia#4 · session A · question waiting\n\nAPS-Conecta/aps-common · release round · tags not cut\n')

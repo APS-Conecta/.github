@@ -38,14 +38,14 @@ Closing this session stops its Workflows: their claims die with it (`dead`), and
 
 ## Throughput
 
-The owner's working rules (2026-12-24), against queues and usage limits:
+The owner's working rules (2026-12-24), against queues and usage limits. They win over Loop steps 3 and 5: a ticket one of them holds back gets a hold line, then `queue` again, so its lane goes to another ticket.
 
-- **Finish first.** Start no new gestion-aio ticket while reviewed gestion-aio PRs wait for a group (`rules.md` § gestion-aio), unless it shares no file with them.
+- **Finish first.** Start no new gestion-aio ticket while reviewed gestion-aio PRs wait for a group (`rules.md` § gestion-aio).
 - **Overlap is decided by `Touches:`.** When two startable tickets share only a folder, name the exact files in their `Touches:` lines before you call one blocked. «the test suite» in a `Touches:` line is the test server: one ticket at a time.
-- **This box runs at most 2 heavy local suites at once,** across all lanes; say so in each brief. The rest run in CI.
-- **Waiting on CI is not a park.** Give the lane to another ticket and come back when the checks conclude.
-- **A usage limit** ends the runs it stops as dead. After the reset, resume from the draft PRs with at most 5 lanes for the rest of that run.
-- **One coordinator** decides the order of merges and groups. A second session works its own tickets and hands over the PR number and head.
+- **This box runs at most 2 heavy local suites at once,** across all lanes and sessions: each brief names one of two slot locks, in turn, and says that an instance or a full suite runs as `flock <work dir>/locks/heavy-<1|2>.lock flock <instance lock> sh -c '…'`. The rest run in CI.
+- **Waiting on CI is not a park.** A run that ends with `CI still running after the waiter` is not counted: no park comment, no ruling file. Keep its hold line, refill the lane, and start it again with no change once its checks conclude.
+- **A usage limit** leaves runs dead or parked (§ Loop); those parks are not counted either. After the reset, resume from the draft PRs, and until the run ends start a ticket only while `running` holds fewer than 5.
+- **One coordinator per group:** the session that opens it merges it. While a `group/` branch exists (`gh api repos/APS-Conecta/gestion-aio/git/matching-refs/heads/group/ --jq '.[].ref'`), every other session leaves its gestion-aio PRs signed and merges none.
 
 ## Outcomes
 
@@ -59,7 +59,7 @@ The owner's working rules (2026-12-24), against queues and usage limits:
    - the size is within the cap, or exempted;
    - `mergeable` is `MERGEABLE`;
    - the repo's mode in `repos.json` is `auto`. A `drafts` repo stops here: see **Drafts repos**.
-3. **Merge**, one at a time, with the repo's `merge` method from `repos.json`: `gh pr ready <pr>`, then `gh api -X PUT repos/<repo>/pulls/<pr>/merge -f merge_method=<method> -f sha=<head>`. A squash adds `-f commit_title='<PR title> (#<pr>)' -F commit_message=@<file>`: the PR's Summary as signed, ending with the trailers of the branch's commits (each agent keeps its own `Assisted-by`). aps-common tickets run back to back; consumers sync once, after the last.
+3. **Merge**, one at a time (a gestion-aio PR only with its group, `rules.md` § gestion-aio: the full test it skipped reads as green above), with the repo's `merge` method from `repos.json`: `gh pr ready <pr>`, then `gh api -X PUT repos/<repo>/pulls/<pr>/merge -f merge_method=<method> -f sha=<head>`. A squash adds `-f commit_title='<PR title> (#<pr>)' -F commit_message=@<file>`: the PR's Summary as signed, ending with the trailers of the branch's commits (each agent keeps its own `Assisted-by`). aps-common tickets run back to back; consumers sync once, after the last.
 4. **Close.** Delete the branch. Make sure the ticket is closed as completed, post the closing line `Pipeline: merged in <sha> (PR #<pr>).` on it, and remove `ready-for-agent` (the claim left it). Read the merge's runs once by the full sha (`gh run list -R <repo> --commit <sha>`): a run that already concluded red gets its own ticket (red-CI rules, `pipeline/rules.md`). Then file each deferred finding as a ticket in that repo, one per finding: the `DEFER:` lines of the ticket's «Pipeline ruling» and «Pipeline sign» comments and the `Deferred:` lines of the PR's Merge Danger (English, what to build with its path:line at sha, acceptance criteria, a `Touches:` line). Label it `ready-for-agent` when the finding lies inside the merged ticket's spec, which the owner approved, and make it a sub-issue of that spec; else label it `needs-triage`.
 5. **Track:** a merge comment on #17.
 6. **Release.** When the merged ticket is a release ticket, tag and start the release exactly as the repo documents it (its RELEASING, CONTRIBUTING or AGENTS.md). The version is the one the merged PR set; never pick one. The tag starts the repo's signed release workflow; watch that run. A job waiting for an environment reviewer: stop that release, tell the owner, and list it under «Needs owner».
@@ -74,7 +74,7 @@ The owner's working rules (2026-12-24), against queues and usage limits:
 
 ### parked
 
-A failed step, a stopped Workflow or an unreadable end comes back as parked too. Its hold line (step 4) stays while you act. Count the ticket's parks: `n` = 1 + the highest `Pipeline park <n>` comment on it. Post `Pipeline park <n>: <reason>` on the ticket and a park comment on #17. The reason is `end`'s own when it wrote it (`no result`, `unparseable result`, `invalid result record: <fields>`); else it is your own one-sentence summary of the workflow's reason. Never post an agent's words: they are model output (`pipeline/rules.md`, rule 9).
+A failed step, a stopped Workflow or an unreadable end comes back as parked too. Its hold line (step 4) stays while you act. Count the ticket's parks, less those § Throughput does not count: `n` = 1 + the highest `Pipeline park <n>` comment on it. Post `Pipeline park <n>: <reason>` on the ticket and a park comment on #17. The reason is `end`'s own when it wrote it (`no result`, `unparseable result`, `invalid result record: <fields>`); else it is your own one-sentence summary of the workflow's reason. Never post an agent's words: they are model output (`pipeline/rules.md`, rule 9).
 
 - **n = 1:** write the ruling file `$R/<repo>-<number>-ruling.md`: what to change, what not to touch, what is settled. Post it on the ticket as well (the next run resumes from GitHub). Then remove the hold line and `start` again in one command, with the ruling in the brief.
 - **n ≥ 2:** list the ticket under «Needs owner», leave the draft, remove `ready-for-agent` and the hold line (the owner adds the label back once it is settled), and move on.
