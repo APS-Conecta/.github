@@ -12,7 +12,7 @@
 // wrote a line removes it.
 //
 // Repo table, ../repos.json: each repo's mode (auto: worked and merged; drafts: worked to a signed draft PR; skip: not
-// worked), merge method (squash | merge | rebase) and instance lock name, plus laneCap (never more than 5).
+// worked), merge method (squash | merge | rebase) and instance lock name, plus laneCap (never more than 10).
 // To change how a repo is treated, change its "mode" there in a PR on this repo. A repo missing from it is skipped.
 //
 // Frontier: open issues labelled ready-for-agent across the org (a claim keeps the label), minus, each with its reason:
@@ -113,7 +113,7 @@ async function signedPr(api, t) {
 }
 
 export const loadTable = async () => JSON.parse(await readFile(TABLE, 'utf8'))
-export const laneCap = table => Math.min(table.laneCap, 5)
+export const laneCap = table => Math.min(table.laneCap, 10)
 
 // Repos and refs, comma or space separated, in full: `farmacia#3` -> `APS-Conecta/farmacia#3`, a repo by its name.
 const refs = args => args.flatMap(a => a.split(',')).filter(Boolean).map(fullRef)
@@ -264,9 +264,9 @@ export async function selfTest() {
   const narrowed = await buildQueue({ gh, table: { ...table, laneCap: 2 }, narrow: ['aps-common'], claimed: new Set(['APS-Conecta/farmacia#4']) })
   assert.deepEqual([narrowed.running, narrowed.lanes], [['APS-Conecta/farmacia#4'], ['APS-Conecta/aps-common#14']])
 
-  // The cap is repos.json's laneCap (3, spec APS-Conecta/.github#80), never more than 5.
-  assert.equal(laneCap(real), 3)
-  assert.equal((await buildQueue({ gh, table: { ...table, laneCap: 9 } })).lanes.length, 5)
+  // The cap is repos.json's laneCap (10; owner, 2026-12-24), never more than 10.
+  assert.equal(laneCap(real), 10)
+  assert.equal(laneCap({ laneCap: 12 }), 10)
 
   // A held ticket, and every ticket of a held repo, is skipped with its reason and holds no lane (the hold file).
   const holds = readHolds('farmacia#4 · session A · question waiting\n\nAPS-Conecta/aps-common · release round · tags not cut\n')

@@ -36,6 +36,17 @@ With `--plan`: run `queue`, print the running tickets, the lanes and the signed 
 
 Closing this session stops its Workflows: their claims die with it (`dead`), and the next run resumes each ticket from GitHub. A usage limit that stops only a Workflow's agents ends that run parked; one that stops this session leaves its runs dead.
 
+## Throughput
+
+The owner's working rules (2026-12-24), against queues and usage limits:
+
+- **Finish first.** Start no new gestion-aio ticket while reviewed gestion-aio PRs wait for a group (`rules.md` § gestion-aio), unless it shares no file with them.
+- **Overlap is decided by `Touches:`.** When two startable tickets share only a folder, name the exact files in their `Touches:` lines before you call one blocked. «the test suite» in a `Touches:` line is the test server: one ticket at a time.
+- **This box runs at most 2 heavy local suites at once,** across all lanes; say so in each brief. The rest run in CI.
+- **Waiting on CI is not a park.** Give the lane to another ticket and come back when the checks conclude.
+- **A usage limit** ends the runs it stops as dead. After the reset, resume from the draft PRs with at most 5 lanes for the rest of that run.
+- **One coordinator** decides the order of merges and groups. A second session works its own tickets and hands over the PR number and head.
+
 ## Outcomes
 
 ### ready
@@ -75,7 +86,7 @@ Check the result's evidence (sha, file, line) on the default branch. Close the t
 
 A `drafts` repo's ticket gets every last-look check except the mode check. Leave its PR a signed draft: never mark it ready, never merge it. List it under «Needs owner» as `signed draft, the owner merges: <PR>`. The queue skips it from then on.
 
-A repo's mode (`auto`: worked and merged; `drafts`: worked to a signed draft; `skip`: not worked) and the `laneCap` (counted across every session; the queue never plans more than 5 lanes) live in `pipeline/repos.json`. To change one, open a PR on APS-Conecta/.github that edits that file; the owner merges it, since .github is a `drafts` repo. The next run reads it once the checkout `install.sh` linked has pulled the merge.
+A repo's mode (`auto`: worked and merged; `drafts`: worked to a signed draft; `skip`: not worked) and the `laneCap` (counted across every session; the queue never plans more than 10 lanes) live in `pipeline/repos.json`. To change one, open a PR on APS-Conecta/.github that edits that file; the owner merges it, since .github is a `drafts` repo. The next run reads it once the checkout `install.sh` linked has pulled the merge.
 
 ## Tracking on #17
 
