@@ -13,12 +13,14 @@
 //           agent reads it whole.
 //   run     the run id, for claim comments and scratch dir names
 //   rules   the text of ../rules.md
+//   slow    the names the repo's slow checks start with (../repos.json), [] when it lists none
 // The implementer reports what the later steps need: the clone, the PR, its branch and head, the tier, and the
 // coordinator ruling file the brief names.
 //
 // Returns the workflow's part of the result record (../lib/record.mjs): {outcome, ticket, pr, sha, tier, rounds,
-// ruling, reason, question}. outcome: ready | question | parked | already_done (reason: its evidence). A failed
-// agent() is null here whatever the cause (a usage limit included) and parks the run. `end` adds the tokens.
+// ruling, reason, question}. outcome: ready | question | parked | already_done (reason: its evidence) | waiting
+// (reason: the slow checks still running). A failed agent() is null here whatever the cause (a usage limit included)
+// and parks the run. `end` adds the tokens.
 export const meta = {
   name: 'aps-ticket',
   description: 'APS pipeline (APS-Conecta/.github#80): one ticket to a draft PR that is green and signed on its head',
@@ -38,6 +40,7 @@ const TEST_SKILL = '`tdd` for an enhancement, `diagnosing-bugs` for a bug (the k
 
 const input = args || {}
 const REPO = input.owner === ORG ? input.repo : null
+const SLOW = input.slow || []
 const RULES = sections(input.rules || '', '## ')
 // What the run knows of its PR so far; the record reports it.
 const state = { clone: null, pr: null, branch: null, head: null, tier: null, rounds: 0, reviewed: false }
@@ -55,6 +58,14 @@ function sections(text, mark) {
 }
 
 class Park extends Error {}
+// The run ends waiting, not parked: only slow checks still run on its head and none failed (retro run-end 2026-12-21,
+// lesson 1). The coordinator restarts it once they conclude.
+class Wait extends Park {}
+const isSlow = name => SLOW.some(s => name.startsWith(s))
+const waitSlow = ci => {
+  if (ci.pending && !ci.failed.length && ci.pending_checks.length && ci.pending_checks.every(isSlow))
+    throw new Wait(`slow checks pending: ${SLOW.filter(s => ci.pending_checks.some(n => n.startsWith(s))).join(', ')}`)
+}
 const park = reason => { throw new Park(String(reason || 'no reason given').slice(0, 600)) }
 // parallel() turns a throw into null: keep the Park (or the error) as the thunk's value, then throw it again.
 const settle = thunk => () => thunk().catch(e => e)
@@ -81,7 +92,7 @@ const str = { type: 'string' }, int = { type: 'integer' }, bool = { type: 'boole
 const IMPL = obj({ clone: str, pr: int, branch: str, head: str, tier: { type: 'string', enum: ['full', 'light'] },
   ruling_file: str, already_done: str, question: str, options: strs, pick: str, preexisting_ticket: int, blocked: str,
   summary: str })
-const CIW = obj({ head: str, green: bool, pending: bool, failed: strs, summary: str })
+const CIW = obj({ head: str, green: bool, pending: bool, pending_checks: strs, failed: strs, summary: str })
 const FIX = obj({ head_before: str, head: str, summary: str, preexisting_ticket: int, blocked: str })
 const REVIEW = obj({ verdict: { type: 'string', enum: ['approve', 'changes'] }, findings: strs })
 const RULING = obj({ approve: bool, required_changes: strs, body_replacements: { type: 'array', items: obj({ old: str, new: str }) },
@@ -119,8 +130,9 @@ ${IMPL_RETURN}
 ${rules('Every step', 'Budgets', 'Claim', 'Resume', 'Graph first', 'Test first', 'Static gates', 'Draft PR', 'Fix', 'Questions', 'Ticket shapes')}`
 
 const waitPrompt = (rerun = []) => `You are the CI waiter for draft PR #${state.pr} on ${ORG}/${REPO} (${input.ticket}). Do § CI's waiter steps and nothing else.${
-  rerun.length ? ` First rerun exactly these jobs, which ran no test: ${rerun.join(', ')}.` : ''} Run: ${input.run}.
-Return head (the full head sha you waited on), green, pending (true only if something still ran when you stopped), failed (one line per failed check, as § CI says) and summary (one line: what you waited on and for how long).
+  rerun.length ? ` First rerun exactly these jobs, which ran no test: ${rerun.join(', ')}.` : ''}${
+  SLOW.length ? ` Slow checks, each a check whose name starts with: ${SLOW.map(s => `«${s}»`).join(', ')}.` : ''} Run: ${input.run}.
+Return head (the full head sha you waited on), green, pending (true only if something still ran when you stopped), pending_checks (the name of each check still pending then, else []), failed (one line per failed check, as § CI says) and summary (one line: what you waited on and for how long).
 
 ${rules('Every step', 'CI')}`
 
@@ -180,6 +192,7 @@ async function ciGate(ph) {
     const ci = await run(`ci-wait ${ph} ${k + 1}`, 'CI', waitPrompt(), CIW)
     state.head = ci.head || state.head
     if (ci.green) return k
+    waitSlow(ci)
     if (ci.pending) park(`CI still running after the waiter (${ph}): ${ci.summary}`)
     if (k === CI_FIXES) park(`CI red after ${CI_FIXES} fixes (${ph}): ${ci.failed.join('; ')}`)
     const fx = await run(`ci-fix ${ph} ${k + 1}`, 'Fix', ciFixPrompt(ci), FIX)
@@ -214,6 +227,7 @@ async function sign(label) {
   let sg = await run(label, 'Sign', signPrompt(changes, before), SIGN)
   if (!sg.approve && sg.rerun_jobs.length) {
     const w = await run(`${label} rerun`, 'CI', waitPrompt(sg.rerun_jobs), CIW)
+    waitSlow(w)
     if (w.green) sg = await run(`${label} again`, 'Sign', signPrompt(changes, before), SIGN)
   }
   judged()
@@ -320,7 +334,7 @@ function brief() {
 const bad = brief()
 log(`${input.ticket || 'no ticket'}: ${bad ? 'bad brief' : 'starts'}`)
 const out = bad ? { outcome: 'parked', reason: `bad brief: ${bad}` }
-  : await ticket().catch(e => { if (e instanceof Park) return { outcome: 'parked', reason: e.message }; throw e })
+  : await ticket().catch(e => { if (e instanceof Park) return { outcome: e instanceof Wait ? 'waiting' : 'parked', reason: e.message }; throw e })
 log(`${input.ticket}: ${out.outcome}${state.pr ? ` (PR #${state.pr}, head ${state.head})` : ''}${out.reason ? `: ${out.reason}` : ''}`)
 return {
   outcome: out.outcome,

@@ -3,15 +3,15 @@
 //
 // Self-test of the ticket run (../ticket.workflow.js, spec APS-Conecta/.github#80). The script runs as the Workflow
 // tool runs it (./test-kit.mjs's runWorkflow). Stub agents answer by label with canned results that must fit the
-// schema each call sends, and every record passes ./record.mjs's check of the workflow's part. Paths: ready (green and signed), question, parked after 3 rounds, a resume on a ruling file, a failed step and
-// a bad brief. Static checks: no nested Workflow call, no owner identity or box path, rules.md names every step. No
+// schema each call sends, and every record passes ./record.mjs's check of the workflow's part. Paths: ready (green and signed), question, parked after 3 rounds, a resume on a ruling file, waiting on
+// slow checks, a failed step and a bad brief. Static checks: no nested Workflow call, no owner identity or box path, rules.md names every step. No
 // model, no network.
 
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { validate } from './record.mjs'
+import { OUTCOMES, validate } from './record.mjs'
 import { role } from './run.mjs'
 import { runWorkflow } from './test-kit.mjs'
 
@@ -55,7 +55,8 @@ function checkCalls(calls, answer, brief) {
 const h = k => String(k).repeat(40)
 const IMPL = { clone: '/work/farmacia-5', pr: 7, branch: 'feat/5-export', head: h(1), tier: 'full', ruling_file: '',
   already_done: '', question: '', options: [], pick: '', preexisting_ticket: 0, blocked: '', summary: 'red test, then the fix' }
-const wait = (head, green = true) => ({ head, green, pending: false, failed: green ? [] : ['Seam: FAILURE https://ci/job/9'], summary: 'waited 4 min' })
+const wait = (head, green = true) => ({ head, green, pending: false, pending_checks: [], failed: green ? [] : ['Seam: FAILURE https://ci/job/9'],
+  summary: 'waited 4 min' })
 const REVIEW = { verdict: 'changes', findings: ['must-fix lib/a.js:3: off by one => compare with <='] }
 const ruling = (n, head) => ({ approve: n === 0, required_changes: Array.from({ length: n }, (_, i) => `change ${i + 1}`),
   body_replacements: [], contested: false, escalate_full: false, rationale: 'dropped one nit', head })
@@ -134,6 +135,24 @@ export async function selfTest() {
   const b = await run({}, { rules: rules.replace('\n## Brief\n', '\n## Brief notes\n') })
   assert.deepEqual([b.labels, b.record.outcome, b.record.reason], [[], 'parked', 'bad brief: args.rules lacks Brief'])
 
+  // Only slow checks still pending and none failed: the run ends waiting, with no park; a pending check that is not
+  // slow still parks.
+  const slow = ['Clean-machine acceptance', 'A staging certificate']
+  const queued = names => ({ ...wait(h(1), false), pending: true, pending_checks: names, failed: [] })
+  const review1 = { implement: IMPL, 'standards r1': REVIEW, 'spec r1': REVIEW }
+  const w = await run({ ...review1, 'ci-wait implement 1': queued(['Clean-machine acceptance / The one command on a fresh Debian 12 VM']) }, { slow })
+  assert.deepEqual([w.labels, w.record.outcome, w.record.pr, w.record.sha, w.record.reason],
+    [['implement', 'ci-wait implement 1', 'standards r1', 'spec r1'], 'waiting', 7, h(1), 'slow checks pending: Clean-machine acceptance'])
+  assert.match(w.brief('ci-wait implement 1'), /Slow checks, each a check whose name starts with: «Clean-machine acceptance», «A staging certificate»\./)
+  const wp = await run({ ...review1, 'ci-wait implement 1': queued(['Clean-machine acceptance / VM', 'Static gates']) }, { slow })
+  assert.deepEqual([wp.record.outcome, wp.record.reason], ['parked', 'CI still running after the waiter (implement): waited 4 min'])
+  // The same after a sign's rerun of a job that ran no test: waiting, and no fix round.
+  const wr = await run({ ...review1, 'ci-wait implement 1': wait(h(1)), 'neutral r1': ruling(1, h(1)), 'fix r1': fixed(h(1), h(2)),
+    'ci-wait r1 1': wait(h(2)), 'sign r1': { ...signed(false, h(2)), rerun_jobs: ['9/1'] },
+    'sign r1 rerun': { ...queued(['Clean-machine acceptance / VM']), head: h(2) } }, { slow })
+  assert.deepEqual([wr.labels.at(-1), wr.record.outcome, wr.record.sha, wr.record.reason],
+    ['sign r1 rerun', 'waiting', h(2), 'slow checks pending: Clean-machine acceptance'])
+
   // Nothing replays differently on a resume, models are named by alias only, and no nested run, trailer or
   // millisecond timeout is left.
   assert.doesNotMatch(source, /\bDate\.now\(|new Date\(\s*\)|Math\.random\(/, 'a call that breaks resume')
@@ -150,6 +169,9 @@ export async function selfTest() {
     assert.ok(steps.includes(`**${s}**`), `rules.md Steps names ${s}`)
     assert.match(rules, new RegExp(`^## ${s}$`, 'm'), `rules.md has a ${s} section`)
   }
+  // § After the run says what the coordinator does with every outcome a record can hold.
+  const after = rules.split('\n## After the run\n')[1]
+  for (const o of OUTCOMES) assert.match(after, new RegExp(`^- ${o}: `, 'm'), `rules.md After the run names ${o}`)
 }
 
 // Names (with a space, so a bot's one-word name cannot match prose) and emails of this checkout's recent authors.
