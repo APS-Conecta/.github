@@ -62,6 +62,10 @@ class Park extends Error {}
 // lesson 1). The coordinator restarts it once they conclude.
 class Wait extends Park {}
 const isSlow = name => SLOW.some(s => name.startsWith(s))
+const waitSlow = ci => {
+  if (ci.pending && !ci.failed.length && ci.pending_checks.length && ci.pending_checks.every(isSlow))
+    throw new Wait(`slow checks pending: ${SLOW.filter(s => ci.pending_checks.some(n => n.startsWith(s))).join(', ')}`)
+}
 const park = reason => { throw new Park(String(reason || 'no reason given').slice(0, 600)) }
 // parallel() turns a throw into null: keep the Park (or the error) as the thunk's value, then throw it again.
 const settle = thunk => () => thunk().catch(e => e)
@@ -188,8 +192,7 @@ async function ciGate(ph) {
     const ci = await run(`ci-wait ${ph} ${k + 1}`, 'CI', waitPrompt(), CIW)
     state.head = ci.head || state.head
     if (ci.green) return k
-    if (ci.pending && !ci.failed.length && ci.pending_checks.length && ci.pending_checks.every(isSlow))
-      throw new Wait(`slow checks pending: ${SLOW.filter(s => ci.pending_checks.some(n => n.startsWith(s))).join(', ')}`)
+    waitSlow(ci)
     if (ci.pending) park(`CI still running after the waiter (${ph}): ${ci.summary}`)
     if (k === CI_FIXES) park(`CI red after ${CI_FIXES} fixes (${ph}): ${ci.failed.join('; ')}`)
     const fx = await run(`ci-fix ${ph} ${k + 1}`, 'Fix', ciFixPrompt(ci), FIX)
@@ -224,6 +227,7 @@ async function sign(label) {
   let sg = await run(label, 'Sign', signPrompt(changes, before), SIGN)
   if (!sg.approve && sg.rerun_jobs.length) {
     const w = await run(`${label} rerun`, 'CI', waitPrompt(sg.rerun_jobs), CIW)
+    waitSlow(w)
     if (w.green) sg = await run(`${label} again`, 'Sign', signPrompt(changes, before), SIGN)
   }
   judged()

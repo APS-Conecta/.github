@@ -11,7 +11,7 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { validate } from './record.mjs'
+import { OUTCOMES, validate } from './record.mjs'
 import { role } from './run.mjs'
 import { runWorkflow } from './test-kit.mjs'
 
@@ -146,6 +146,12 @@ export async function selfTest() {
   assert.match(w.brief('ci-wait implement 1'), /Slow checks, each a check whose name starts with: «Clean-machine acceptance», «A staging certificate»\./)
   const wp = await run({ ...review1, 'ci-wait implement 1': queued(['Clean-machine acceptance / VM', 'Static gates']) }, { slow })
   assert.deepEqual([wp.record.outcome, wp.record.reason], ['parked', 'CI still running after the waiter (implement): waited 4 min'])
+  // The same after a sign's rerun of a job that ran no test: waiting, and no fix round.
+  const wr = await run({ ...review1, 'ci-wait implement 1': wait(h(1)), 'neutral r1': ruling(1, h(1)), 'fix r1': fixed(h(1), h(2)),
+    'ci-wait r1 1': wait(h(2)), 'sign r1': { ...signed(false, h(2)), rerun_jobs: ['9/1'] },
+    'sign r1 rerun': { ...queued(['Clean-machine acceptance / VM']), head: h(2) } }, { slow })
+  assert.deepEqual([wr.labels.at(-1), wr.record.outcome, wr.record.sha, wr.record.reason],
+    ['sign r1 rerun', 'waiting', h(2), 'slow checks pending: Clean-machine acceptance'])
 
   // Nothing replays differently on a resume, models are named by alias only, and no nested run, trailer or
   // millisecond timeout is left.
@@ -163,6 +169,9 @@ export async function selfTest() {
     assert.ok(steps.includes(`**${s}**`), `rules.md Steps names ${s}`)
     assert.match(rules, new RegExp(`^## ${s}$`, 'm'), `rules.md has a ${s} section`)
   }
+  // § After the run says what the coordinator does with every outcome a record can hold.
+  const after = rules.split('\n## After the run\n')[1]
+  for (const o of OUTCOMES) assert.match(after, new RegExp(`^- ${o}: `, 'm'), `rules.md After the run names ${o}`)
 }
 
 // Names (with a space, so a bot's one-word name cannot match prose) and emails of this checkout's recent authors.
