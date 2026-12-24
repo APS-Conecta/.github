@@ -271,7 +271,7 @@ A fixer makes exactly the changes it is given (a ruling's, a sign's gaps, or the
 - Return without waiting on CI (.github#27 Parts 1 and 2.1).
 - When a change contradicts the ticket, the spec, the notes or these rules, do not make it: explain in blocked, with the failing assertion when a test showed it, and post that as one comment on the PR. The neutral re-rules once; a second block parks the run.
 - Report head_before, the full head sha before your first commit.
-- After each push, re-read the PR body against your new head and rewrite, in one safe write, every line the push made stale: a head sha, run or job id of an older head, and each Merge Danger or Evidence line that describes the diff (retro run-end 2026-12-21, lesson 3).
+- After each push, re-read the PR body against your new head and rewrite, in one safe write, every line the push made stale: a head sha, run or job id of an older head (a red proof's run id and the `<!--ci:…-->` spans stay), and each Merge Danger or Evidence line that describes the diff (retro run-end 2026-12-21, lesson 3).
 - Batched fixes (retro tr2c-3): with 3 or more required changes, apply them all in one commit and run each touched test once, then push once.
 
 ## Sign

@@ -275,10 +275,12 @@ async function ticket() {
   let changes = null, early = null
   // A coordinator ruling replaces review only when it names the pushed head it ruled on; one written for a park before
   // any ruling has no reviewed diff behind it (retro run-end 2026-12-21, lesson 3).
-  if (said(im.ruling_file) && /^\W*Ruled head: [0-9a-f]{40}\b/m.test(input.brief)) {
+  const ruled = /^\W*Ruled head: ([0-9a-f]{40})\b/m.exec(input.brief)?.[1]
+  if (said(im.ruling_file) && ruled) {
     changes = [`Each change the coordinator's ruling file ${im.ruling_file} lists, and nothing it says not to touch.`]
     settled.push({ round: 0, required_changes: changes, rationale: 'the coordinator ruled after a park' })
     rulings.push('coordinator ruling')
+    if (ruled !== state.head) noteEdit(ruled, [`Every commit after the ruled head ${ruled}: inside the ticket, no test or gate weakened.`])
     await ciGate('implement')
   } else {
     // Round 1's review reads the draft's head while the waiter waits on it; a CI fix that moves the head drops that
