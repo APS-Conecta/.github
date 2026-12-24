@@ -12,7 +12,7 @@
 // wrote a line removes it.
 //
 // Repo table, ../repos.json: each repo's mode (auto: worked and merged; drafts: worked to a signed draft PR; skip: not
-// worked), merge method (squash | merge | rebase) and instance lock name, plus laneCap (never more than 5).
+// worked), merge method (squash | merge | rebase) and instance lock name, plus laneCap (never more than 10).
 // To change how a repo is treated, change its "mode" there in a PR on this repo. A repo missing from it is skipped.
 //
 // Frontier: open issues labelled ready-for-agent across the org (a claim keeps the label), minus, each with its reason:
@@ -51,7 +51,7 @@ export async function gh(path, { fields = {}, paginate = false } = {}) {
   return JSON.parse((await exec('gh', args, { maxBuffer: 64 << 20 })).stdout)
 }
 
-const ticket = i => {
+export const ticket = i => {
   const repo = i.repository_url.split('/').pop()
   const parent = i.parent_issue_url?.match(/repos\/(.+)\/issues\/(\d+)$/)
   return {
@@ -71,12 +71,12 @@ function blockedByLine({ body, repo }) {
   return [...text.matchAll(/(?:([\w-]+)\/)?([\w.-]*)#(\d+)/g)].map(m => `${m[1] || ORG}/${m[2] || repo}#${m[3]}`)
 }
 
-const kind = ({ labels, title }) =>
+export const kind = ({ labels, title }) =>
   labels.includes('bug') ? 'bug' : labels.includes('enhancement') ? 'enhancement' : labels.includes('documentation') ? 'docs'
     : /^(fix|bug)[(!:]/i.test(title) ? 'bug' : /^docs[(!:]/i.test(title) ? 'docs' : 'enhancement'
 
 // The entries of the body's Touches line, or null when it has none.
-function touches({ body }) {
+export function touches({ body }) {
   const line = body.match(/^[\s>*-]*Touches\**:\**(.*)$/im)
   const list = line ? line[1].split(',').map(e => e.replace(/`/g, '').trim()).filter(Boolean) : []
   return list.length ? list : null
@@ -263,9 +263,12 @@ export async function selfTest() {
   const narrowed = await buildQueue({ gh, table: { ...table, laneCap: 2 }, narrow: ['aps-common'], claimed: new Set(['APS-Conecta/farmacia#4']) })
   assert.deepEqual([narrowed.running, narrowed.lanes], [['APS-Conecta/farmacia#4'], ['APS-Conecta/aps-common#14']])
 
-  // The cap is repos.json's laneCap (3, spec APS-Conecta/.github#80), never more than 5.
-  assert.equal(laneCap(real), 3)
-  assert.equal((await buildQueue({ gh, table: { ...table, laneCap: 9 } })).lanes.length, 5)
+  // The cap is repos.json's laneCap (10; owner, 2026-12-24), never more than 10.
+  assert.equal(laneCap(real), 10)
+  const apart12 = Array.from({ length: 12 }, (_, i) => ({ number: 100 + i, title: 'T', body: `Touches: f${i}.js`,
+    created_at: '2026-10-01T00:00:00Z', repository_url: 'https://api.github.com/repos/APS-Conecta/farmacia' }))
+  const capped = await buildQueue({ gh: fakeGh({ search: apart12, issues: {}, signs: {} }), table: { ...table, laneCap: 12 } })
+  assert.equal(capped.lanes.length, 10)
 
   // A held ticket, and every ticket of a held repo, is skipped with its reason and holds no lane (the hold file).
   const holds = readHolds('farmacia#4 · session A · question waiting\n\nAPS-Conecta/aps-common · release round · tags not cut\n')

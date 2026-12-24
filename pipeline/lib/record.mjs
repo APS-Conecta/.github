@@ -4,12 +4,12 @@
 // The result record: the one short record every ticket run ends with (spec APS-Conecta/.github#80).
 // The ticket workflow returns its part as the Workflow's value; `end` (./run.mjs) adds the tokens.
 //
-//   outcome    ready | question | parked | already_done
+//   outcome    ready | question | parked | already_done | waiting
 //   ticket     "APS-Conecta/<repo>#<n>"
-//   pr, sha    the PR number and its head sha, or null (both set when ready)
+//   pr, sha    the PR number and its head sha, or null (both set when ready or waiting)
 //   tier       full | light, or null before review; rounds: 0-3
 //   ruling     a short summary of the last ruling ("" when none)
-//   reason     why the run parked (set for parked), else null
+//   reason     why the run parked (set for parked), the slow checks it waits on (set for waiting), else null
 //   question   {text, options: [string], pick} when outcome is question, else null
 //   tokens     {<role>: {in, cached, out}}: the Claude tokens of the run's agents by role        (end)
 //
@@ -18,7 +18,7 @@
 
 import assert from 'node:assert/strict'
 
-export const OUTCOMES = ['ready', 'question', 'parked', 'already_done']
+export const OUTCOMES = ['ready', 'question', 'parked', 'already_done', 'waiting']
 
 // A ticket ref, `<owner>/<repo>#<n>`, as {owner, repo, number}; null when it is not one. The one parser of a ref.
 export const parseRef = ref => {
@@ -45,6 +45,7 @@ const RULES = [
   r => r.outcome === 'parked' && !r.reason && 'parked needs a reason',
   r => r.outcome === 'question' && !r.question && 'question needs the question',
   r => r.outcome === 'ready' && (!r.pr || !r.sha) && 'ready needs the PR and its head sha',
+  r => r.outcome === 'waiting' && (!r.pr || !r.sha || !r.reason) && 'waiting needs the PR, its head sha and the slow checks',
 ]
 
 // Checks a record against `fields` (name -> test) and `rules` (record -> a problem, else false). Throws one error that
@@ -84,4 +85,7 @@ export function selfTest() {
   bad({ ...ready, outcome: 'parked' }, { workflow: true }, /parked needs a reason/)
   bad({ ...ready, outcome: 'question' }, { workflow: true }, /question needs the question/)
   bad({ ...ready, sha: null }, { workflow: true }, /ready needs the PR and its head sha/)
+  // waiting: only slow checks still run on the head; it names them, like a park its reason.
+  validate({ ...ready, outcome: 'waiting', reason: 'slow checks pending: Clean-machine acceptance' }, { workflow: true })
+  bad({ ...ready, outcome: 'waiting' }, { workflow: true }, /waiting needs the PR, its head sha and the slow checks/)
 }
