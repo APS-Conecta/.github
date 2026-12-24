@@ -26,6 +26,7 @@ Run this between the drafts and the publish. The reviewer sees only the files yo
 > - **Each ticket:**
 >   - a vertical slice: one behaviour, testable on its own, through every layer it needs;
 >   - under the org rules' 50-added-line cap, unless the ticket records the owner's exemption;
+>   - no acceptance criterion contradicts a decision in the target repo's `docs/adr/` or `CONTEXT.md`; one that must change a decision names the ADR and the sentence that changes;
 >   - blocking edges right: a ticket that needs another's output names it as a blocker, and no edge holds back independent work;
 >   - a Touches line, as `pipeline/lib/queue.mjs` in APS-Conecta/.github reads it: one body line `Touches: <entry>, <entry>, ...`, each entry a repo path (it covers everything under it; a glob covers what starts before its first `*`) or a named area.
 > - **Across tickets:** two tickets of one repo whose Touches lines don't overlap yet would edit the same file. The lane plan runs those together; it serializes only overlapping lines, a missing line, or a serialized file (CHANGELOG, migrations, release metadata, lockfiles).
