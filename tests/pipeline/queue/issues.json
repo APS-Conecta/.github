@@ -12,8 +12,8 @@
     { "number": 12, "title": "feat: slug for ñ", "repository_url": "https://api.github.com/repos/APS-Conecta/aps-common", "created_at": "2026-10-13T00:00:00Z", "labels": [], "parent_issue_url": "https://api.github.com/repos/APS-Conecta/aps-common/issues/9", "body": "Touches: src/slug.js" },
     { "number": 14, "title": "fix(fold): drop the BOM", "repository_url": "https://api.github.com/repos/APS-Conecta/aps-common", "created_at": "2026-10-20T00:00:00Z", "labels": [], "body": "Touches: src/fold.js" },
     { "number": 20, "title": "fix: map crash", "repository_url": "https://api.github.com/repos/APS-Conecta/territorio", "created_at": "2026-10-01T00:00:00Z", "labels": [{ "name": "bug" }] },
-    { "number": 30, "title": "OCR queue", "repository_url": "https://api.github.com/repos/APS-Conecta/buscador-documental", "created_at": "2026-10-14T00:00:00Z", "labels": [{ "name": "enhancement" }], "body": "Touches: buscador/ocr/" },
-    { "number": 31, "title": "Chunker", "repository_url": "https://api.github.com/repos/APS-Conecta/buscador-documental", "created_at": "2026-10-15T00:00:00Z", "labels": [{ "name": "enhancement" }], "body": "Touches: buscador/chunk/" },
+    { "number": 30, "title": "OCR queue", "repository_url": "https://api.github.com/repos/APS-Conecta/Databases", "created_at": "2026-10-14T00:00:00Z", "labels": [{ "name": "enhancement" }], "body": "Touches: lib/ocr/" },
+    { "number": 31, "title": "Chunker", "repository_url": "https://api.github.com/repos/APS-Conecta/Databases", "created_at": "2026-10-15T00:00:00Z", "labels": [{ "name": "enhancement" }], "body": "Touches: lib/chunk/" },
     { "number": 50, "title": "Docs: dose page", "repository_url": "https://api.github.com/repos/APS-Conecta/documentation", "created_at": "2026-08-01T00:00:00Z", "labels": [], "body": "Touches: docs/dose.md" },
     { "number": 51, "title": "Spec: new manual", "repository_url": "https://api.github.com/repos/APS-Conecta/documentation", "created_at": "2026-08-02T00:00:00Z", "labels": [] },
     { "number": 1, "title": "feat: a repo outside the table", "repository_url": "https://api.github.com/repos/APS-Conecta/pwm", "created_at": "2026-01-01T00:00:00Z", "labels": [] }
@@ -25,15 +25,15 @@
     "APS-Conecta/aps-common#9": { "state": "open", "created_at": "2026-07-01T00:00:00Z" }
   },
   "signs": {
-    "APS-Conecta/buscador-documental#30": {
+    "APS-Conecta/Databases#30": {
       "closedByPullRequestsReferences": { "nodes": [{ "number": 40, "headRefOid": "abc1234def5678abc1234def5678abc1234def56" }] },
-      "comments": { "nodes": [{ "body": "Pipeline sign: approved\n\nAPS-Conecta/buscador-documental#30 at head `abc1234`." }] }
+      "comments": { "nodes": [{ "body": "Pipeline sign: approved\n\nAPS-Conecta/Databases#30 at head `abc1234`." }] }
     },
-    "APS-Conecta/buscador-documental#31": {
+    "APS-Conecta/Databases#31": {
       "closedByPullRequestsReferences": { "nodes": [{ "number": 41, "headRefOid": "def5678abc1234def5678abc1234def5678abc12" }] },
       "comments": { "nodes": [
-        { "body": "Pipeline sign: approved\n\nAPS-Conecta/buscador-documental#31 at head `0011223`." },
-        { "body": "Pipeline sign: 2 gaps\n\nAPS-Conecta/buscador-documental#31 at head `def5678`." }
+        { "body": "Pipeline sign: approved\n\nAPS-Conecta/Databases#31 at head `0011223`." },
+        { "body": "Pipeline sign: 2 gaps\n\nAPS-Conecta/Databases#31 at head `def5678`." }
       ] }
     }
   }
