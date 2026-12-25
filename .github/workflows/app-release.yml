@@ -18,9 +18,10 @@
 #         APP_SIGNING_KEY: ${{ secrets.APP_SIGNING_KEY }}
 #         APP_SIGNING_KEY_PASSWORD: ${{ secrets.APP_SIGNING_KEY_PASSWORD }}
 #
-# A pull request builds and packs. A v* tag also checks the tag against info.xml and the vendored
-# aps-common copies, then, inside the caller's protected `release` environment (the app key's only
-# home), signs SHA256SUMS, proves it against the suite's apps.pub and publishes
+# A pull request builds and packs, once NOVEDADES.md in app-dir has the section for info.xml's version
+# (scripts/pack-app.sh notes; its refusal shows what to write). A v* tag also checks the tag against
+# info.xml and the vendored aps-common copies, then, inside the caller's protected `release` environment
+# (the app key's only home), signs SHA256SUMS, proves it against the suite's apps.pub and publishes
 # <id>.tar.gz, info.xml, SHA256SUMS and SHA256SUMS.minisig. The build job never sees the key.
 #
 # The one caller escape hatch is `shipped-bundle: true`, for an app whose upstream is unreachable
@@ -101,6 +102,8 @@ jobs:
       - name: The tag is v + info.xml's version
         if: github.ref_type == 'tag'
         run: bash tools/scripts/pack-app.sh tag "$APP_DIR" "$TAG"
+      - name: NOVEDADES.md has the version's section
+        run: bash tools/scripts/pack-app.sh notes "$APP_DIR"
       - name: The vendored aps-common copies equal aps-common
         if: github.ref_type == 'tag'
         run: bash tools/scripts/pack-app.sh parity "$APP_DIR"

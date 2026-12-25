@@ -5,6 +5,7 @@
 # Packs, signs and checks one app release for .github/workflows/app-release.yml.
 #
 #   pack-app.sh tag DIR TAG        refuse unless TAG is v + DIR/appinfo/info.xml's version
+#   pack-app.sh notes DIR          refuse unless DIR/NOVEDADES.md has that version's section, dated and not empty
 #   pack-app.sh parity DIR         DIR's vendored aps-common copies equal aps-common main
 #   pack-app.sh pack ID DIR OUT    OUT/ID.tar.gz, OUT/info.xml and OUT/SHA256SUMS from DIR, after the build
 #   pack-app.sh sign OUT PUB       OUT/SHA256SUMS.minisig, proven against PUB
@@ -40,6 +41,38 @@ tag() {
   version="$(info_field "$dir/appinfo/info.xml" version)"
   [[ "$version" =~ ^[0-9]+(\.[0-9]+)+$ ]] || die "info.xml version '$version' is not dotted numbers"
   [ "$ref" = "v$version" ] || die "tag $ref is not v$version, info.xml's version"
+}
+
+# notes DIR — the version's Spanish notes are written. The form is the one the refusal shows; a heading,
+# a comment or an empty bullet is not a note.
+notes() {
+  local dir="$1" version problem
+  [ -f "$dir/appinfo/info.xml" ] || die "$dir/appinfo/info.xml not found"
+  version="$(info_field "$dir/appinfo/info.xml" version)"
+  problem="$(python3 - "$dir/NOVEDADES.md" "$version" <<'PY'
+import datetime, os, re, sys
+path, version = sys.argv[1:]
+if not os.path.isfile(path):
+    print("no NOVEDADES.md")
+    sys.exit()
+text = re.sub(r"<!--.*?-->", "", open(path, encoding="utf-8").read(), flags=re.S)
+section = re.search(rf"^## {re.escape(version)} - (\d{{4}}-\d\d-\d\d)[ \t]*$(.*?)(?=^##? |\Z)", text, re.M | re.S)
+if not section:
+    print(f"NOVEDADES.md has no section for {version} with its date")
+    sys.exit()
+try:
+    datetime.date.fromisoformat(section[1])
+except ValueError:
+    print(f"NOVEDADES.md: {section[1]} is not a date")
+if not re.search(r"^(?!#+ ).*\w", section[2], re.M):
+    print(f"NOVEDADES.md: the section for {version} is empty")
+PY
+)"
+  [ -z "$problem" ] || die "$problem. Write in $dir/NOVEDADES.md:
+
+## $version - <the release's date, YYYY-MM-DD>
+
+<what a person notices, in Spanish, or: Sin cambios visibles.>"
 }
 
 # The runtime files: everything but these, unless the app ships a .nextcloudignore, which replaces
@@ -357,8 +390,9 @@ fi
 
 case "${1:-}" in
   tag) [ $# -eq 3 ] || die "usage: pack-app.sh tag DIR TAG"; tag "$2" "$3" ;;
+  notes) [ $# -eq 2 ] || die "usage: pack-app.sh notes DIR"; notes "$2" ;;
   pack) [ $# -eq 4 ] || die "usage: pack-app.sh pack ID DIR OUT"; pack "$2" "$3" "$4" ;;
   sign) [ $# -eq 3 ] || die "usage: pack-app.sh sign OUT PUB"; sign "$2" "$3" ;;
   parity) [ $# -eq 2 ] || die "usage: pack-app.sh parity DIR"; parity "$2" ;;
-  *) die "usage: pack-app.sh tag DIR TAG | pack ID DIR OUT | sign OUT PUB | parity DIR | --self-test" ;;
+  *) die "usage: pack-app.sh tag DIR TAG | notes DIR | pack ID DIR OUT | sign OUT PUB | parity DIR | --self-test" ;;
 esac
