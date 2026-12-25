@@ -22,9 +22,9 @@ const SKILL = new URL('../skills/aps-pipeline/SKILL.md', import.meta.url)
 const OPTION_KEYS = new Set(['label', 'phase', 'schema', 'model', 'effort'])
 // The workflow's part of the result record (./record.mjs); `end` adds the tokens.
 const RECORD = ['outcome', 'ticket', 'pr', 'sha', 'tier', 'rounds', 'ruling', 'reason', 'question']
-// Each agent's model and effort by the role `end` files its tokens under (./run.mjs, spec #80): the waits and PR-text
-// edits are mechanical, Sonnet builds, Opus judges.
-const MODELS = { ci: ['sonnet', 'low'], body: ['sonnet', 'low'], implement: ['sonnet', 'medium'], fix: ['sonnet', 'medium'],
+// Each agent's model and effort by the role `end` files its tokens under (./run.mjs, spec #80): Opus does
+// every step, at high effort except where it judges (owner, 2026-12-25).
+const MODELS = { ci: ['opus', 'high'], body: ['opus', 'high'], implement: ['opus', 'high'], fix: ['opus', 'high'],
   review: ['opus', 'medium'], ruling: ['opus', 'medium'], sign: ['opus', 'medium'] }
 const STEPS = ['Claim', 'Graph first', 'Resume', 'Test first', 'Static gates', 'Draft PR', 'CI', 'Review', 'Fix', 'Sign']
 
@@ -188,7 +188,7 @@ export async function selfTest() {
   // Nothing replays differently on a resume, models are named by alias only, and no nested run, trailer or
   // millisecond timeout is left.
   assert.doesNotMatch(source, /\bDate\.now\(|new Date\(\s*\)|Math\.random\(/, 'a call that breaks resume')
-  assert.doesNotMatch(source, /claude-[a-z]+-\d/, 'a pinned model id: the script names sonnet and opus')
+  assert.doesNotMatch(source, /claude-[a-z]+-\d/, 'a pinned model id: the script names opus')
   assert.doesNotMatch(source, /\bWorkflow\(|run_in_background|aps-tokens|Co-Authored-By|Generated with \[Claude|\b\d{5,} ?ms\b|timeout \d{5,}/,
     'a nested run, trailer or millisecond timeout')
   // No owner identity or box path: no email, no home or root path, and no name of this repo's commit authors.

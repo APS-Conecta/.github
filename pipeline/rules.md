@@ -3,7 +3,7 @@
 
 # APS pipeline rules
 
-The rules a ticket run follows when it takes one APS Conecta ticket to a draft PR that is green and signed on its head (spec APS-Conecta/.github#80). `pipeline/ticket.workflow.js` runs the steps below as one Claude Workflow (Sonnet builds, Opus judges) and puts in each agent's prompt the coordinator's brief (§ Brief) and the sections its step needs; the coordinator, the Claude session that starts the run, reads the whole file. Each rule keeps the owner ruling or retro it came from. This file is the pipeline's own rules, so a PR that changes it waits for the owner.
+The rules a ticket run follows when it takes one APS Conecta ticket to a draft PR that is green and signed on its head (spec APS-Conecta/.github#80). `pipeline/ticket.workflow.js` runs the steps below as one Claude Workflow (Opus builds at high effort and judges) and puts in each agent's prompt the coordinator's brief (§ Brief) and the sections its step needs; the coordinator, the Claude session that starts the run, reads the whole file. Each rule keeps the owner ruling or retro it came from. This file is the pipeline's own rules, so a PR that changes it waits for the owner.
 
 ## Steps
 
