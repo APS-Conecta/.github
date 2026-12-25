@@ -1,6 +1,6 @@
 ---
 name: aps-pipeline
-description: Run the APS Conecta ticket pipeline. Claude runs every ready ticket as one Workflow (Sonnet builds, Opus judges), checks and merges. Optional repo, spec or ticket list; --plan prints the lane plan and starts nothing.
+description: Run the APS Conecta ticket pipeline. Claude runs every ready ticket as one Workflow (Opus builds at high effort and judges), checks and merges. Optional repo, spec or ticket list; --plan prints the lane plan and starts nothing.
 argument-hint: "[repo | spec | ticket ...] [--plan]"
 disable-model-invocation: true
 ---

@@ -4,8 +4,9 @@
 // The ticket run (spec APS-Conecta/.github#80): one Claude Workflow takes ONE ticket to a draft PR that is green and
 // signed on its exact head. Land, merges, tracking, spec closing and retros are the coordinator's (the Claude session
 // that starts the run), so no agent here merges. The steps and every rule the agents follow live in ../rules.md; each
-// agent's prompt inlines the sections its step needs. Sonnet builds (implement, CI wait, fix, PR-text edits); Opus
-// judges (review, ruling, sign). Self-test: ../lib/workflow-check.mjs.
+// agent's prompt inlines the sections its step needs. Opus does every step: at high
+// effort it builds (implement, CI wait, fix, PR-text edits), at medium it judges (review, ruling, sign).
+// Self-test: ../lib/workflow-check.mjs.
 //
 // input, baked in by `start` (../lib/run.mjs):
 //   ticket  'APS-Conecta/<repo>#<n>', and its parts: owner, repo, number
@@ -74,10 +75,10 @@ const said = s => !!s && !/^\s*(none|no|n\/?a|null|false|nothing|-)?\s*\.?\s*$/i
 const numbered = xs => xs.map((x, i) => `${i + 1}. ${x}`).join('\n')
 const mainRed = n => `main is red: ${ORG}/${REPO}#${n}`
 
-// Sonnet builds, Opus judges; the CI waits and the ruled PR-text edits are mechanical (spec #80).
+// Opus does every step, at high effort where Sonnet did (owner, 2026-12-25).
 async function run(label, phase, prompt, schema) {
-  const judge = phase === 'Review' || phase === 'Sign', mechanical = phase === 'CI' || label.startsWith('body')
-  const r = await agent(prompt, { label, phase, schema, model: judge ? 'opus' : 'sonnet', effort: mechanical ? 'low' : 'medium' })
+  const judge = phase === 'Review' || phase === 'Sign'
+  const r = await agent(prompt, { label, phase, schema, model: 'opus', effort: judge ? 'medium' : 'high' })
   if (judge) state.reviewed = true
   if (r == null) park(`step "${label}" failed: no result (the agent died, missed its schema or hit a limit)`)
   return r
