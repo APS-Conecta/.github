@@ -190,6 +190,22 @@ self_test() {
   sed -i 's/^type: Bug$/type: Feature/' "$d/.github/ISSUE_TEMPLATE/bug.yml"
   must_fail "form with a foreign type" "$d" "bug.yml carries no top-level"
 
+  # The two Spanish fields of APS-Conecta/.github#111, each one absent, then required.
+  local label
+  for label in 'Qué pasa' 'Qué hacer mientras tanto'; do
+    d="$(fixture "no-field-${label// /-}")"
+    sed -i "s/label: $label\$/label: Other/" "$d/.github/ISSUE_TEMPLATE/bug.yml"
+    must_fail "a bug form without «$label»" "$d" "bug.yml has no optional «$label» field"
+
+    d="$(fixture "required-field-${label// /-}")"
+    sed -i "/label: $label\$/{n;s/\$/\n    validations:\n      required: true/}" "$d/.github/ISSUE_TEMPLATE/bug.yml"
+    must_fail "a bug form that requires «$label»" "$d" "bug.yml has no optional «$label» field"
+  done
+
+  d="$(fixture required-field-after)"
+  printf '  - type: textarea\n    attributes:\n      label: Other\n    validations:\n      required: true\n' >> "$d/.github/ISSUE_TEMPLATE/bug.yml"
+  must_pass "a required field after the two optional ones" "$d"
+
   d="$(fixture no-task)"; rm "$d/.github/ISSUE_TEMPLATE/task.yml"
   must_fail "no form carries type: Task" "$d" "no issue form carries type: Task"
 
