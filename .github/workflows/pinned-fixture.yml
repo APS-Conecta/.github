@@ -20,6 +20,7 @@ jobs:
       contents: write # as ci.yml's fixture caller
     with:
       app-id: fixture
-      app-dir: tests/fixture
-      build: rm NOVEDADES.md && npm ci && npm run build
+      app-dir: tests/pinned-fixture
+      php-only: true
+      build: "true" # the default runs npm ci, and this app has no package.json
       publish: false
