@@ -107,7 +107,7 @@ export function bake(source, input) {
 }
 
 const list = () => existsSync(runs()) ? readdirSync(runs()).filter(r => has(r, 'claim.json') || has(r, 'result.json')).sort() : []
-export const claims = () => new Set(list().filter(r => has(r, 'claim.json')).map(r => read(r, 'claim.json')).filter(live).map(c => c.ticket))
+export const claims = () => new Set(list().map(r => { try { return read(r, 'claim.json') } catch { return null } }).filter(c => c && live(c)).map(c => c.ticket))
 export const status = run => has(run, 'result.json') ? 'ended' : !has(run, 'claim.json') ? 'unknown'
   : live(read(run, 'claim.json')) ? 'running' : 'dead'
 
