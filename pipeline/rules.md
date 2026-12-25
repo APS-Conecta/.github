@@ -62,6 +62,7 @@ The work dir is `$APS_PIPELINE_WORK` (default `~/aps-pipeline`). What the brief 
 - Keep tool output small (counts, --stat, head, grep -c).
 - Give every bash call that can run long a timeout, at most 600 s.
 - Never push to the default branch, merge into it, tag, release, kill by pattern or read secrets. The box guard (a Claude Code hook) refuses kill by pattern and secret files, and GitHub refuses pushes to the default branch: when a call is refused, take the allowed path it names; never work around it.
+- aps-common from another repo's ticket (retro on .github#17, 2026-12-17): a ticket outside aps-common whose fix needs an aps-common change never opens an aps-common PR. It returns blocked, naming the change (file, function, what changes); the coordinator files it as its own aps-common ticket.
 
 ## Budgets
 
