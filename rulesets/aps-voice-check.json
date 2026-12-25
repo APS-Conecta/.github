@@ -6,7 +6,7 @@
     "ref_name": { "include": ["~DEFAULT_BRANCH"], "exclude": [] },
     "repository_name": {
       "include": [
-        "buscador-documental", "documentation", "estadistica", "farmacia", "files-upload-guard",
+        "documentation", "estadistica", "farmacia", "files-upload-guard",
         "gestion-aio", "ia", "recursos-humanos", "sitio", "territorio", "totem"
       ],
       "exclude": [],
