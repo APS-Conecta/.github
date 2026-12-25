@@ -16,12 +16,10 @@ Plataforma de colaboración para centros de atención primaria de Chile. [Docume
 - [recursos-humanos](https://github.com/APS-Conecta/recursos-humanos): feriado legal, días administrativos y permisos del personal.
 - [ia](https://github.com/APS-Conecta/ia): «IA», revisión de documentos y boletines con el modelo local de la suite.
 - [IntraVox](https://github.com/APS-Conecta/IntraVox): intranet de páginas colaborativas.
-- [buscador-documental](https://github.com/APS-Conecta/buscador-documental): búsqueda por palabras o por significado en los archivos de Nextcloud.
 
 ## Componentes de la suite
 
 - [eurooffice](https://github.com/APS-Conecta/eurooffice): edición en línea de documentos, planillas y presentaciones.
-- [spreed](https://github.com/APS-Conecta/spreed): Talk, el chat y las videollamadas internas.
 - [side_menu](https://github.com/APS-Conecta/side_menu): menú lateral personalizado.
 - [files-fulltextsearch](https://github.com/APS-Conecta/files-fulltextsearch): búsqueda en el contenido de los archivos.
 - [files-upload-guard](https://github.com/APS-Conecta/files-upload-guard): protección de cargas de archivos.

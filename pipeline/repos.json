@@ -3,7 +3,6 @@
   "repos": {
     ".github": { "mode": "drafts", "merge": "squash", "lock": ".github-instance" },
     "aps-common": { "mode": "auto", "merge": "squash", "lock": "aps-common-instance" },
-    "buscador-documental": { "mode": "auto", "merge": "squash", "lock": "buscador-documental-instance" },
     "Databases": { "mode": "auto", "merge": "squash", "lock": "Databases-instance" },
     "documentation": { "mode": "auto", "merge": "squash", "lock": "documentation-instance" },
     "epidemiologia": { "mode": "auto", "merge": "squash", "lock": "epidemiologia-instance" },
@@ -19,7 +18,6 @@
     "recursos-humanos": { "mode": "auto", "merge": "merge", "lock": "recursos-humanos-instance" },
     "side_menu": { "mode": "auto", "merge": "squash", "lock": "side_menu-instance" },
     "sitio": { "mode": "auto", "merge": "squash", "lock": "sitio-instance" },
-    "spreed": { "mode": "auto", "merge": "squash", "lock": "spreed-instance" },
     "territorio": { "mode": "auto", "merge": "rebase", "lock": "territorio-instance" },
     "totem": { "mode": "auto", "merge": "squash", "lock": "totem-instance" }
   }
