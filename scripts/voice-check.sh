@@ -139,7 +139,7 @@ self_test() {
   local tu="speaks as «usted», write it in «tú»" d want verb line
 
   d="$(fixture good)"
-  must_pass "texts in «tú», with a pronoun and inside a sentence too, «Escriba Virtual» on one line or two and inside a sentence, «usted» named between « and », ustedes, a plural imperative, a verb inside a word or after que, a verb que or cuando coordinates, a code name before : or =, «Cierre» as a noun, the «tú» forms of the forms APS-Conecta/totem#180 and APS-Conecta/territorio#299 rewrote, English «complete» and «retire» inside a sentence and retire() after a comma" "$d" .
+  must_pass "texts in «tú», with a pronoun and inside a sentence too, «Escriba Virtual» on one line or two and inside a sentence, «usted» named between « and », ustedes, a plural imperative, a verb inside a word or after que, a verb que or cuando coordinates, the two shapes of APS-Conecta/.github#49, a code name before : or =, «Cierre» as a noun, the «tú» forms of the forms APS-Conecta/totem#180 and APS-Conecta/territorio#299 rewrote, English «complete» and «retire» inside a sentence and retire() after a comma" "$d" .
 
   # The independent source: the USTED list of recursos-humanos' tests/unit/StringsTest.php at 604b40c, as written there.
   d="$(fixture each-imperative)"
@@ -200,6 +200,31 @@ self_test() {
   want_hits src/inside.txt 1:avise 1:pulse 1:escriba 1:agregue 1:Revise 1:intente 2:Quite 2:deje 2:corrija 2:declare \
     2:reclasifique 2:restaure 2:ponga 3:cargue 5:avise
   must_report "inside a sentence in any case: after , ; : y e o, and after y once a comma or 200 characters part it from que" "$d" "$want" .
+
+  # The two shapes of APS-Conecta/.github#49 pass as tests/voice-fixture/docs/guia.md holds them. One change to either
+  # leaves an imperative, or a verb that can be one.
+  d="$(fixture near-bound)"
+  printf '%s\n' 'Espere mientras se abre o recargue.' 'Avise en cuanto se corte y recargue.' 'Guarde en cuanto pueda o avise.' \
+    'Fue en cuanto se cerró o recargue.' 'En cuanto se reinicie, se pare o recargue.' 'Fue en cuanto se pare o recárguelo.' \
+    'Fue en cuanto se pare o asegúrese.' 'Fue en cuanto se pare o Recargue.' \
+    "En cuanto $(printf '%0198d' 0) se pare o recargue." "En cuanto $(printf '%0199d' 0) se pare o recargue." > "$d/src/clause.txt"
+  want_hits src/clause.txt 1:Espere 1:recargue 2:Avise 2:recargue 3:Guarde 3:avise 4:recargue 5:recargue 6:recárguelo \
+    7:asegúrese 8:Recargue 10:recargue
+  must_report "after o, unless se and a verb in -e or -a stand before it, at most 200 characters after en cuanto; with a pronoun or a capital, always" "$d" "$want" .
+
+  # list INTRO ITEM... — a sentence that ends in a colon, a blank line and its list
+  list() { printf '%s\n\n' "$1"; shift; printf -- '- %s\n' "$@"; }
+  d="$(fixture near-list)"
+  list 'Los pasos que debe seguir:' 'abra el menú y pulse Guardar' > "$d/src/steps.txt"
+  list 'Para que la instale:' 'abra el menú y pulse Guardar' > "$d/src/pronoun.txt"
+  list 'Implica que el script:' 'Abra el menú y pulse Guardar' > "$d/src/capital.txt"
+  list 'Implica que el script:' 'indexe todo. Luego abra y pulse Guardar' > "$d/src/sentence.txt"
+  list 'Implica que el script:' 'indexe todo.' 'abra el menú y pulse Guardar' > "$d/src/ended.txt"
+  list 'Implica que el script:' 'indexe todo, abra y pulse Guardar' > "$d/src/comma.txt"
+  list 'Implica que el script:' $'indexe todo\n\nAbra el menú y pulse Guardar' > "$d/src/after.txt"
+  want=""
+  for line in after:5 capital:3 comma:3 ended:4 pronoun:3 sentence:3 steps:3; do want_report "src/${line/:/.txt:}" pulse; done
+  must_report "after y in a list item, unless que el and one word end the line before the list, up to the first sentence end" "$d" "$want" .
 
   # continued A B C D E — a sentence split over two literals, the first ending in a comma and the next opening
   # with A to E: side by side; a template literal, then + and a quoted literal after the line break; PHP's . after
