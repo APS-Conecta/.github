@@ -58,7 +58,7 @@ The owner's working rules (2026-12-24), against queues and usage limits. They wi
    - every check green on the exact head (`gh pr view <pr> --json headRefOid,mergeable`, `gh pr checks <pr>`); a pending check means wait, never park;
    - the neutral's sign names that head;
    - the PR closes the ticket;
-   - no other session's line in `$W/holds` names the ticket or the PR's repo;
+   - no line in `$W/holds` names the ticket or the PR's repo; of your own lines, only a fence you raised to merge this PR does not count;
    - the size is within the cap, or exempted;
    - `mergeable` is `MERGEABLE`;
    - the repo's mode in `repos.json` is `auto`. A `drafts` repo stops here: see **Drafts repos**.
