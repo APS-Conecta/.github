@@ -3,7 +3,7 @@
 //
 // The ticket runs (spec APS-Conecta/.github#80): the session starts each ticket as one Claude Workflow run.
 //
-//   start <ticket> <brief-file>                      claim the ticket, write the run's script; print {run, script}
+//   start <ticket> <brief-file> [--over-cap]         claim the ticket, write the run's script; print {run, script}
 //   end <run> <result-file> <workflow-run-id>        store the Workflow's return value as the run's result record
 //                                                    (./record.mjs) with its tokens by role, release the claim
 //   result <run>                                     the run's result record
@@ -19,7 +19,9 @@
 // whose Workflow runs the ticket) and started its start time (/proc/<pid>/stat field 22). A claim is live while both
 // match: a session's Workflows stop with it, and a reused pid has another start time. claims() lists the tickets of
 // live claims from every session: the queue's claimed set. start refuses a ticket that a live claim or the hold
-// file names (readHolds; ./queue.mjs reads the same file); the lane cap stays the queue's.
+// file names (readHolds; ./queue.mjs reads the same file), and one past the lane cap: it counts again once its claim
+// is written, so of two sessions that take the last lane at once at least one withdraws, leaving no run behind.
+// --over-cap skips the cap, for a run the owner allows more lanes.
 // end's tokens sum each agent log of the Workflow run (<claude>/projects/*/*/subagents/workflows/<id>/agent-*.jsonl,
 // each with a .meta.json naming its label and phase) by role, as {in, cached, out}: `cached` counts cache reads, `in`
 // new input and cache writes.
@@ -74,7 +76,9 @@ export function session(pid = process.ppid) {
   throw new Error('start runs under no Claude Code process: run it from the session that runs the Workflow')
 }
 
-export function start(ticket, brief, owner = session()) {
+export const laneCap = table => Math.min(table.laneCap, 10)
+
+export function start(ticket, brief, owner = session(), cap = laneCap(JSON.parse(readFileSync(TABLE, 'utf8')))) {
   const ref = parseRef(ticket)
   if (!ref) throw new Error(`a ticket reads owner/repo#n, not ${ticket}`)
   const held = readHolds(), hold = held.get(ticket) ?? held.get(ref.repo)
@@ -88,6 +92,10 @@ export function start(ticket, brief, owner = session()) {
   writeFileSync(join(d, 'brief.md'), brief)
   writeFileSync(script, baked)
   writeFileSync(join(d, 'claim.json'), json({ ticket, run, ...owner }))
+  if (claims().size > cap) {
+    rmSync(d, { recursive: true })
+    throw new Error(`${ticket} finds no free lane: ${cap} are taken`)
+  }
   return { run, script }
 }
 
@@ -99,7 +107,7 @@ export function bake(source, input) {
 }
 
 const list = () => existsSync(runs()) ? readdirSync(runs()).filter(r => has(r, 'claim.json') || has(r, 'result.json')).sort() : []
-export const claims = () => new Set(list().filter(r => has(r, 'claim.json')).map(r => read(r, 'claim.json')).filter(live).map(c => c.ticket))
+export const claims = () => new Set(list().map(r => { try { return read(r, 'claim.json') } catch { return null } }).filter(c => c && live(c)).map(c => c.ticket))
 export const status = run => has(run, 'result.json') ? 'ended' : !has(run, 'claim.json') ? 'unknown'
   : live(read(run, 'claim.json')) ? 'running' : 'dead'
 
@@ -143,9 +151,9 @@ export function end(run, text, workflowRun) {
 
 const usage = use => { console.error(`usage: aps-pipeline.mjs ${use}`); return 2 }
 export const commands = {
-  async start([ticket, brief]) {
-    if (!brief) return usage('start <ticket> <brief-file>')
-    console.log(JSON.stringify(start(ticket, readFileSync(brief, 'utf8'))))
+  async start([ticket, brief, over]) {
+    if (!brief || (over && over !== '--over-cap')) return usage('start <ticket> <brief-file> [--over-cap]')
+    console.log(JSON.stringify(start(ticket, readFileSync(brief, 'utf8'), undefined, over ? Infinity : undefined)))
     return 0
   },
   async end([run, file, workflowRun]) {
@@ -212,6 +220,11 @@ export async function selfTest() {
     assert.throws(() => start('APS-Conecta/totem#1', 'b', me), /is held: tags · not cut \(release round\)$/)
     rmSync(join(tmp, 'holds'))
     assert.throws(() => start('farmacia#5', 'b', me), /owner\/repo#n/)
+    // start past the cap withdraws its claim and leaves no run; the owner's Infinity takes the lane.
+    const before = readdirSync(runs())
+    assert.throws(() => start('APS-Conecta/ia#7', 'b', me, 1), /^Error: APS-Conecta\/ia#7 finds no free lane: 1 are taken$/)
+    assert.deepEqual([readdirSync(runs()), [...claims()]], [before, ['APS-Conecta/farmacia#5']])
+    end(start('APS-Conecta/ia#7', 'b', me, Infinity).run, '', 'wf_none')
 
     // tokens: by role from the label and phase; a streamed message counts once, at its last usage.
     const at = join(tmp, 'projects', '-root', 'sess', 'subagents', 'workflows', 'wf_t')
