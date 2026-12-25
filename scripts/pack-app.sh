@@ -263,6 +263,8 @@ if [ "${1:-}" = "--self-test" ]; then
     notes_of "## 1.2.3 - 2026-12-25$empty"
     check "notes: an empty section is refused (${empty:-end of file})" 'refused "is empty"'
   done
+  rm "$tmp/notes/appinfo/info.xml"; notes_run
+  check "notes: a directory without info.xml is refused" '[ "$rc" -ne 0 ] && grep -q "info.xml not found" <<<"$said"'
 
   build "$tmp/app"
   run pack demo "$tmp/app" "$tmp/o1"
