@@ -14,10 +14,12 @@
 #   unless a que or cuando at most 200 characters before it, with none of , ; : . ! ? ¿ ¡ between, makes it a
 #   subjunctive; never as a code name, followed by : or =; nor, in lower case and without a pronoun, in one of
 #   two shapes that hold a subjunctive too (APS-Conecta/.github#49): after «en cuanto … se», a verb in -e or -a
-#   and o («en cuanto se reinicie o recargue»), and after y, e or o in the items, in lower case, of a list that
-#   «que el» and one word introduce («implica que el script:»), up to the first sentence end. Near them an
-#   imperative reads the same, so these stay reported: «mientras se abre o recargue», «en cuanto se corte y
-#   recargue» and a list after «que debe seguir:» or «que la instale:»;
+#   and o («en cuanto se reinicie o recargue»), with at most 200 characters and none of , ; : . ! ? ¿ ¡ between
+#   «en cuanto» and se, and after y, e or o in the items, in lower case, of a list that «que el» and one word
+#   introduce («implica que el script:»), up to the first sentence end or, in the verb's own item, the first , ;
+#   or :. An imperative in either shape is missed («pulse» in «Avise en cuanto se corte o pulse Cancelar»). Near
+#   them an imperative reads the same, so these stay reported: «mientras se abre o recargue», «en cuanto se corte
+#   y recargue» and a list after «que debe seguir:» or «que la instale:»;
 #   one of ENGLISH_FORMS (forms that are English words too, «update, retire and restore») opening a sentence;
 #   one of IMPERATIVES, NOUN_FORMS (forms that are nouns too, «el cierre») or ENGLISH_FORMS with an attached
 #   pronoun, anywhere, in any case, accents aside: a «tú» imperative ends -a (-ar verbs) or -e (-er/-ir) before
