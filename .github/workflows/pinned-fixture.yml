@@ -1,0 +1,25 @@
+# SPDX-FileCopyrightText: 2026 APS Conecta
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A caller that pins an app-release.yml from before the NOVEDADES.md check, with no such file, still builds
+# and packs. Its own workflow: two callers in one run would upload the same artifact name.
+name: Pinned fixture
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  fixture:
+    name: Pinned fixture caller
+    uses: APS-Conecta/.github/.github/workflows/app-release.yml@064711df8c14749c1de0be7f4975cf737103eed9 # 2026-11-10
+    permissions:
+      contents: write # as ci.yml's fixture caller
+    with:
+      app-id: fixture
+      app-dir: tests/fixture
+      build: rm NOVEDADES.md && npm ci && npm run build
+      publish: false
