@@ -12,7 +12,14 @@
 #   . ! ? ¿ ¡ « " ' > or ` and any white space, line breaks included, or inside one, in any case: after , ; : or —,
 #   opening a literal that continues one ending in a comma (side by side, or joined by + or .), or after y, e or o
 #   unless a que or cuando at most 200 characters before it, with none of , ; : . ! ? ¿ ¡ between, makes it a
-#   subjunctive; never as a code name, followed by : or =;
+#   subjunctive; never as a code name, followed by : or =; nor, in lower case and without a pronoun, in one of
+#   two shapes that hold a subjunctive too (APS-Conecta/.github#49): after «en cuanto … se», a verb in -e or -a
+#   and o («en cuanto se reinicie o recargue»), with at most 200 characters and none of , ; : . ! ? ¿ ¡ between
+#   «en cuanto» and se, and after y, e or o in the items, in lower case, of a list that «que el» and one word
+#   introduce («implica que el script:»), up to the first sentence end or, in the verb's own item, the first , ;
+#   or :. An imperative in either shape is missed («pulse» in «Avise en cuanto se corte o pulse Cancelar»). Near
+#   them an imperative reads the same, so these stay reported: «mientras se abre o recargue», «en cuanto se corte
+#   y recargue» and a list after «que debe seguir:» or «que la instale:»;
 #   one of ENGLISH_FORMS (forms that are English words too, «update, retire and restore») opening a sentence;
 #   one of IMPERATIVES, NOUN_FORMS (forms that are nouns too, «el cierre») or ENGLISH_FORMS with an attached
 #   pronoun, anywhere, in any case, accents aside: a «tú» imperative ends -a (-ar verbs) or -e (-er/-ir) before
@@ -71,8 +78,11 @@ check_paths() {
     my $name = qr{(?<=Escriba)[\s*#/]+Virtual\b};
     my ($ends, $parts, $quotes) = (q{.!?¿¡}, q{,;:}, q{"\x27`});
     my $inside = qr{(?:[$parts—]|(?<!\b(?:[Qq]ue|[Cc]uando)\b[^$parts$ends]{0,200})\b[yeo])\s+|,\s*[$quotes]\s*[+.]?\s*[$quotes]\s*};
+    my $clause = qr{\b[Ee]n\s+cuanto\b[^$parts$ends]{0,200}\bse\s+\w+[ea]\s+o\s+\z};
+    my $item = qr{\s*[-*]\s+\p{Ll}};
+    my $items = qr{\b[Qq]ue\s+el\s+\w+:\s*\n(?:$item[^$ends\n]*\n)*$item[^$parts$ends\n]*\b[yeo]\s+\z};
     my $attached = qr{\b(?i:$stems)(?:me|nos|se|les?|los?|las?)+\b};
-    my $usted = qr{(?:^|[$ends«$quotes>])\s*\K(?:$openers)\b(?!$name)|$inside\K(?i:$verbs)\b(?!$name|\s*[:=])|$attached|(?i:(?<!«)\busted\b|\busted\b(?!»))}m;
+    my $usted = qr{(?:^|[$ends«$quotes>])\s*\K(?:$openers)\b(?!$name)|$inside\K(?<inner>(?i:$verbs))\b(?!$name|\s*[:=])|$attached|(?i:(?<!«)\busted\b|\busted\b(?!»))}m;
     my ($read, $found) = (0, 0);
     for my $file (@ARGV) {
       open my $in, "<:raw", $file or die "voice-check: cannot read $file: $!\n";
@@ -83,7 +93,9 @@ check_paths() {
       (my $shown = $file) =~ s{^\./}{};
       utf8::decode($shown);
       while ($text =~ /$usted/g) {
-        printf "%s:%d: «%s» speaks as «usted», write it in «tú»\n", $shown, 1 + (substr($text, 0, $-[0]) =~ tr/\n//), $&;
+        my ($form, $before, $inner) = ($&, substr($text, 0, $-[0]), $+{inner} // "");
+        next if $inner =~ /^[a-z]+$/ && $before =~ /$clause|$items/;
+        printf "%s:%d: «%s» speaks as «usted», write it in «tú»\n", $shown, 1 + ($before =~ tr/\n//), $form;
         $found = 1;
       }
     }
@@ -139,7 +151,7 @@ self_test() {
   local tu="speaks as «usted», write it in «tú»" d want verb line
 
   d="$(fixture good)"
-  must_pass "texts in «tú», with a pronoun and inside a sentence too, «Escriba Virtual» on one line or two and inside a sentence, «usted» named between « and », ustedes, a plural imperative, a verb inside a word or after que, a verb que or cuando coordinates, a code name before : or =, «Cierre» as a noun, the «tú» forms of the forms APS-Conecta/totem#180 and APS-Conecta/territorio#299 rewrote, English «complete» and «retire» inside a sentence and retire() after a comma" "$d" .
+  must_pass "texts in «tú», with a pronoun and inside a sentence too, «Escriba Virtual» on one line or two and inside a sentence, «usted» named between « and », ustedes, a plural imperative, a verb inside a word or after que, a verb que or cuando coordinates, the two shapes of APS-Conecta/.github#49, a code name before : or =, «Cierre» as a noun, the «tú» forms of the forms APS-Conecta/totem#180 and APS-Conecta/territorio#299 rewrote, English «complete» and «retire» inside a sentence and retire() after a comma" "$d" .
 
   # The independent source: the USTED list of recursos-humanos' tests/unit/StringsTest.php at 604b40c, as written there.
   d="$(fixture each-imperative)"
@@ -200,6 +212,31 @@ self_test() {
   want_hits src/inside.txt 1:avise 1:pulse 1:escriba 1:agregue 1:Revise 1:intente 2:Quite 2:deje 2:corrija 2:declare \
     2:reclasifique 2:restaure 2:ponga 3:cargue 5:avise
   must_report "inside a sentence in any case: after , ; : y e o, and after y once a comma or 200 characters part it from que" "$d" "$want" .
+
+  # The two shapes of APS-Conecta/.github#49 pass as tests/voice-fixture/docs/guia.md holds them. One change to either
+  # leaves an imperative, or a verb that can be one.
+  d="$(fixture near-bound)"
+  printf '%s\n' 'Espere mientras se abre o recargue.' 'Avise en cuanto se corte y recargue.' 'Guarde en cuanto pueda o avise.' \
+    'Fue en cuanto se cerró o recargue.' 'En cuanto se reinicie, se pare o recargue.' 'Fue en cuanto se pare o recárguelo.' \
+    'Fue en cuanto se pare o asegúrese.' 'Fue en cuanto se pare o Recargue.' \
+    "En cuanto $(printf '%0198d' 0) se pare o recargue." "En cuanto $(printf '%0199d' 0) se pare o recargue." > "$d/src/clause.txt"
+  want_hits src/clause.txt 1:Espere 1:recargue 2:Avise 2:recargue 3:Guarde 3:avise 4:recargue 5:recargue 6:recárguelo \
+    7:asegúrese 8:Recargue 10:recargue
+  must_report "after o, unless se and a verb in -e or -a stand before it, at most 200 characters after en cuanto; with a pronoun or a capital, always" "$d" "$want" .
+
+  # list INTRO ITEM... — a sentence that ends in a colon, a blank line and its list
+  list() { printf '%s\n\n' "$1"; shift; printf -- '- %s\n' "$@"; }
+  d="$(fixture near-list)"
+  list 'Los pasos que debe seguir:' 'abra el menú y pulse Guardar' > "$d/src/steps.txt"
+  list 'Para que la instale:' 'abra el menú y pulse Guardar' > "$d/src/pronoun.txt"
+  list 'Implica que el script:' 'Abra el menú y pulse Guardar' > "$d/src/capital.txt"
+  list 'Implica que el script:' 'indexe todo. Luego abra y pulse Guardar' > "$d/src/sentence.txt"
+  list 'Implica que el script:' 'indexe todo.' 'abra el menú y pulse Guardar' > "$d/src/ended.txt"
+  list 'Implica que el script:' 'indexe todo, abra y pulse Guardar' > "$d/src/comma.txt"
+  list 'Implica que el script:' $'indexe todo\n\nAbra el menú y pulse Guardar' > "$d/src/after.txt"
+  want=""
+  for line in after:5 capital:3 comma:3 ended:4 pronoun:3 sentence:3 steps:3; do want_report "src/${line/:/.txt:}" pulse; done
+  must_report "after y in a list item, unless que el and one word end the line before the list, up to the first sentence end" "$d" "$want" .
 
   # continued A B C D E — a sentence split over two literals, the first ending in a comma and the next opening
   # with A to E: side by side; a template literal, then + and a quoted literal after the line break; PHP's . after
