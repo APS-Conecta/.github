@@ -205,6 +205,32 @@ if [ "${1:-}" = "--self-test" ]; then
   run tag "$tmp/fork" v3.1.7-aps1
   check "tag: a non-numeric version is refused (fork versions stay monotonic)" '[ "$rc" -ne 0 ]'
 
+  # notes_of TEXT — check version 1.2.3 against a NOVEDADES.md that holds TEXT; $said is the refusal
+  mkdir -p "$tmp/notes/appinfo"; cp "$tmp/app/appinfo/info.xml" "$tmp/notes/appinfo/"
+  notes_of() { printf '%b' "$1" > "$tmp/notes/NOVEDADES.md"; notes_run; }
+  notes_run() { rc=0; said="$(bash "$SELF" notes "$tmp/notes" 2>&1)" || rc=$?; }
+  # refused REASON — it failed for REASON and says what to write
+  refused() { [ "$rc" -ne 0 ] && grep -qF "$1" <<<"$said" && grep -qxE '## 1\.2\.3 - .+' <<<"$said" \
+    && grep -qF 'Sin cambios visibles.' <<<"$said"; }
+  notes_of '# Novedades\n\n## 1.2.3 - 2026-12-25\n\n- El botón «Agregar» dibuja líneas.\n\n## 1.2.2 - 2026-12-01\n\nSin cambios visibles.\n'
+  check "notes: a version with its section passes" '[ "$rc" -eq 0 ]'
+  notes_of '# Novedades\n\n## 1.2.3 - 2026-12-25\n### Avisos\nSin cambios visibles.'
+  check "notes: «Sin cambios visibles.» is enough, also as the last section" '[ "$rc" -eq 0 ]'
+  rm "$tmp/notes/NOVEDADES.md"; notes_run
+  check "notes: no NOVEDADES.md is refused" 'refused "no NOVEDADES.md"'
+  notes_of '# Novedades\n\n## 1.2.30 - 2026-12-25\n\nUno.\n\n## 11.2.3 - 2026-12-25\n\nDos.\n\n## 1x2.3 - 2026-12-25\n\nTres.\n'
+  check "notes: sections of other versions alone are refused" 'refused "no section for 1.2.3"'
+  notes_of '## 1.2.3\n\nUno.\n'
+  check "notes: a section without its date is refused" 'refused "no section for 1.2.3"'
+  notes_of '<!--\n## 1.2.3 - 2026-12-25\n\nUno.\n-->\n'
+  check "notes: a section inside a comment is refused" 'refused "no section for 1.2.3"'
+  notes_of '## 1.2.3 - 2026-02-30\n\nUno.\n'
+  check "notes: a date that does not exist is refused" 'refused "not a date"'
+  for empty in '' '\n\n- \n' '\n\n### Avisos\n' '\n\n<!-- Uno.\nDos. -->\n' '\n\n## 1.2.2 - 2026-12-01\n\nUno.\n'; do
+    notes_of "## 1.2.3 - 2026-12-25$empty"
+    check "notes: an empty section is refused (${empty:-end of file})" 'refused "is empty"'
+  done
+
   build "$tmp/app"
   run pack demo "$tmp/app" "$tmp/o1"
   check "pack: the tarball, info.xml and SHA256SUMS" \
