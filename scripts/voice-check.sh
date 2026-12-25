@@ -12,7 +12,12 @@
 #   . ! ? ¿ ¡ « " ' > or ` and any white space, line breaks included, or inside one, in any case: after , ; : or —,
 #   opening a literal that continues one ending in a comma (side by side, or joined by + or .), or after y, e or o
 #   unless a que or cuando at most 200 characters before it, with none of , ; : . ! ? ¿ ¡ between, makes it a
-#   subjunctive; never as a code name, followed by : or =;
+#   subjunctive; never as a code name, followed by : or =; nor, in lower case and without a pronoun, in one of
+#   two shapes that hold a subjunctive too (APS-Conecta/.github#49): after «en cuanto … se», a verb in -e or -a
+#   and o («en cuanto se reinicie o recargue»), and after y, e or o in the items, in lower case, of a list that
+#   «que el» and one word introduce («implica que el script:»), up to the first sentence end. Near them an
+#   imperative reads the same, so these stay reported: «mientras se abre o recargue», «en cuanto se corte y
+#   recargue» and a list after «que debe seguir:» or «que la instale:»;
 #   one of ENGLISH_FORMS (forms that are English words too, «update, retire and restore») opening a sentence;
 #   one of IMPERATIVES, NOUN_FORMS (forms that are nouns too, «el cierre») or ENGLISH_FORMS with an attached
 #   pronoun, anywhere, in any case, accents aside: a «tú» imperative ends -a (-ar verbs) or -e (-er/-ir) before
@@ -71,8 +76,11 @@ check_paths() {
     my $name = qr{(?<=Escriba)[\s*#/]+Virtual\b};
     my ($ends, $parts, $quotes) = (q{.!?¿¡}, q{,;:}, q{"\x27`});
     my $inside = qr{(?:[$parts—]|(?<!\b(?:[Qq]ue|[Cc]uando)\b[^$parts$ends]{0,200})\b[yeo])\s+|,\s*[$quotes]\s*[+.]?\s*[$quotes]\s*};
+    my $clause = qr{\b[Ee]n\s+cuanto\b[^$parts$ends]{0,200}\bse\s+\w+[ea]\s+o\s+\z};
+    my $item = qr{\s*[-*]\s+\p{Ll}};
+    my $items = qr{\b[Qq]ue\s+el\s+\w+:\s*\n(?:$item[^$ends\n]*\n)*$item[^$parts$ends\n]*\b[yeo]\s+\z};
     my $attached = qr{\b(?i:$stems)(?:me|nos|se|les?|los?|las?)+\b};
-    my $usted = qr{(?:^|[$ends«$quotes>])\s*\K(?:$openers)\b(?!$name)|$inside\K(?i:$verbs)\b(?!$name|\s*[:=])|$attached|(?i:(?<!«)\busted\b|\busted\b(?!»))}m;
+    my $usted = qr{(?:^|[$ends«$quotes>])\s*\K(?:$openers)\b(?!$name)|$inside\K(?<inner>(?i:$verbs))\b(?!$name|\s*[:=])|$attached|(?i:(?<!«)\busted\b|\busted\b(?!»))}m;
     my ($read, $found) = (0, 0);
     for my $file (@ARGV) {
       open my $in, "<:raw", $file or die "voice-check: cannot read $file: $!\n";
@@ -83,7 +91,9 @@ check_paths() {
       (my $shown = $file) =~ s{^\./}{};
       utf8::decode($shown);
       while ($text =~ /$usted/g) {
-        printf "%s:%d: «%s» speaks as «usted», write it in «tú»\n", $shown, 1 + (substr($text, 0, $-[0]) =~ tr/\n//), $&;
+        my ($form, $before, $inner) = ($&, substr($text, 0, $-[0]), $+{inner} // "");
+        next if $inner =~ /^[a-z]+$/ && $before =~ /$clause|$items/;
+        printf "%s:%d: «%s» speaks as «usted», write it in «tú»\n", $shown, 1 + ($before =~ tr/\n//), $form;
         $found = 1;
       }
     }
