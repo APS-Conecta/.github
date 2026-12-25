@@ -5,7 +5,7 @@
 
 These shared rules are written once in APS-Conecta/.github. The rules of this repo alone sit under "This repo", below the block.
 
-- Language: code, identifiers, comments, tests, commits, PRs and issues are English. Text a person reads is Spanish (es-CL) in «tú». Domain terms keep the spelling `CONTEXT.md` gives them.
+- Language: code, identifiers, comments, tests, commits, PRs and issues are English, except a bug's «Qué pasa» and «Qué hacer mientras tanto», in Spanish. Text a person reads is Spanish (es-CL) in «tú». Domain terms keep the spelling `CONTEXT.md` gives them.
 - Names: a shipped table, column, route, operation id or API field is never renamed; anything else is renamed only in code the change already touches.
 - Change: the smallest change that fixes the root cause. DRY, KISS, YAGNI, SOLID.
 - Gate: before a PR, run what CI runs (the "This repo" section lists the commands). A step not run is named in the PR, never reported as passed. Never weaken a gate; fix the input.
