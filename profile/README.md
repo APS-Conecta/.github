@@ -20,7 +20,6 @@ Plataforma de colaboración para centros de atención primaria de Chile. [Docume
 ## Componentes de la suite
 
 - [eurooffice](https://github.com/APS-Conecta/eurooffice): edición en línea de documentos, planillas y presentaciones.
-- [spreed](https://github.com/APS-Conecta/spreed): Talk, el chat y las videollamadas internas.
 - [side_menu](https://github.com/APS-Conecta/side_menu): menú lateral personalizado.
 - [files-fulltextsearch](https://github.com/APS-Conecta/files-fulltextsearch): búsqueda en el contenido de los archivos.
 - [files-upload-guard](https://github.com/APS-Conecta/files-upload-guard): protección de cargas de archivos.
