@@ -1,0 +1,49 @@
+# SPDX-FileCopyrightText: 2026 APS Conecta
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The shared README check: a pull request that breaks its README's shape or Spanish goes red, not the site's next build.
+# A repo's CI calls it with `contents: read`, pinned by commit SHA, on pull requests that touch its README:
+#   uses: APS-Conecta/.github/.github/workflows/readme-check.yml@<commit sha> # <date>
+#
+# The rules come from documentation's main, whatever the caller pins: they are the ones the site's next build applies.
+name: README check
+
+on:
+  workflow_call:
+    inputs:
+      readme:
+        description: The README to check, relative to the repo root; a fork passes .github/README.md.
+        default: README.md
+        type: string
+
+permissions: {}
+
+jobs:
+  check:
+    name: README check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: repo
+          persist-credentials: false
+      - name: Check out the site's rules
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: APS-Conecta/documentation
+          ref: main
+          path: site
+          persist-credentials: false
+      - name: Check the README
+        working-directory: site
+        env:
+          README: ${{ inputs.readme }}
+        run: |
+          rc=0
+          for tool in check-structure term-check; do
+            python3 "tools/$tool.py" --readme "${GITHUB_REPOSITORY#*/}" "../repo/$README" || rc=1
+          done
+          exit "$rc"
