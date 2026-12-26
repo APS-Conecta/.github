@@ -19,6 +19,7 @@
 #   every .github/ISSUE_TEMPLATE/*.yml or *.yaml carries a top-level `type:` of
 #     Bug or Task, and both types are present; config.yml/config.yaml is GitHub's
 #     chooser, not a form, and is not checked
+#   a form of type Bug has the fields «Qué pasa» and «Qué hacer mientras tanto», both optional
 #
 # A "line" is a physical line, blank or not; the whole file counts.
 #
@@ -38,9 +39,19 @@ lines() { awk 'END { print NR }' "$1"; }
 CHANNEL_ADMINS='«Report content» → «Report to repository admins»'
 CHANNEL_ABUSE='«Report abuse»'
 
+# has_optional_field FORM LABEL — FORM has a field labelled LABEL that is not required
+has_optional_field() {
+  awk -v label="      label: $2" '
+    function end_field() { if (named && !required) found = 1; named = required = 0 }
+    /^  - / { end_field() }
+    $0 == label { named = 1 }
+    /^      required: *true/ { required = 1 }
+    END { end_field(); exit !found }' "$1"
+}
+
 # check_tree DIR — the contract, over one tree. Sets bad=1 and reports every violation.
 check_tree() {
-  local dir="$1" bad=0 f n t types="" scanned=()
+  local dir="$1" bad=0 f l n t types="" scanned=()
   local -A cap=([profile/README.md]=45 [CONTRIBUTING.md]=15 [SECURITY.md]=8
     [.github/PULL_REQUEST_TEMPLATE.md]=10 [CODE_OF_CONDUCT.md]=86)
 
@@ -79,6 +90,10 @@ check_tree() {
     else
       types="$types $t"
     fi
+    [ "$t" = Bug ] || continue
+    for l in 'Qué pasa' 'Qué hacer mientras tanto'; do
+      has_optional_field "$f" "$l" || fail "$base has no optional «$l» field"
+    done
   done
   [[ "$types" == *Bug* ]] || fail "no issue form carries type: Bug"
   [[ "$types" == *Task* ]] || fail "no issue form carries type: Task"
@@ -189,6 +204,22 @@ self_test() {
   d="$(fixture form-foreign-type)"
   sed -i 's/^type: Bug$/type: Feature/' "$d/.github/ISSUE_TEMPLATE/bug.yml"
   must_fail "form with a foreign type" "$d" "bug.yml carries no top-level"
+
+  # The two Spanish fields of APS-Conecta/.github#111, each one absent, then required.
+  local label
+  for label in 'Qué pasa' 'Qué hacer mientras tanto'; do
+    d="$(fixture "no-field-${label// /-}")"
+    sed -i "s/label: $label\$/label: Other/" "$d/.github/ISSUE_TEMPLATE/bug.yml"
+    must_fail "a bug form without «$label»" "$d" "bug.yml has no optional «$label» field"
+
+    d="$(fixture "required-field-${label// /-}")"
+    sed -i "/label: $label\$/{n;s/\$/\n    validations:\n      required: true/}" "$d/.github/ISSUE_TEMPLATE/bug.yml"
+    must_fail "a bug form that requires «$label»" "$d" "bug.yml has no optional «$label» field"
+  done
+
+  d="$(fixture required-field-after)"
+  printf '  - type: textarea\n    attributes:\n      label: Other\n    validations:\n      required: true\n' >> "$d/.github/ISSUE_TEMPLATE/bug.yml"
+  must_pass "a required field after the two optional ones" "$d"
 
   d="$(fixture no-task)"; rm "$d/.github/ISSUE_TEMPLATE/task.yml"
   must_fail "no form carries type: Task" "$d" "no issue form carries type: Task"

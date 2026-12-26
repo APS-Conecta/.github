@@ -14,3 +14,13 @@ body:
     attributes:
       label: Steps to reproduce
       description: The exact commands and where they run (server, container or browser).
+  - type: textarea
+    id: what-people-see
+    attributes:
+      label: Qué pasa
+      description: Si el personal o un administrador puede encontrarse con este error, describe en español lo que ve; si el error es interno, deja vacío este campo y el siguiente. No escribas nombres ni datos de pacientes o del personal.
+  - type: textarea
+    id: what-to-do-meanwhile
+    attributes:
+      label: Qué hacer mientras tanto
+      description: Si completaste «Qué pasa», explica en español qué puede hacer esa persona hasta que el error se corrija; si no, déjalo vacío. No escribas nombres ni datos de pacientes o del personal.
