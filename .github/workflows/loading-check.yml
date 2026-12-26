@@ -1,0 +1,56 @@
+# SPDX-FileCopyrightText: 2026 APS Conecta
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The shared loading check. A repo's CI calls it, pinned by commit SHA, so every wait shows aps-common's Spinner:
+#
+#   on:
+#     pull_request:
+#     push:
+#       branches: [main]
+#   jobs:
+#     loading:
+#       uses: APS-Conecta/.github/.github/workflows/loading-check.yml@<commit sha> # <date>
+#       permissions:
+#         contents: read
+#
+# It runs scripts/loading-check.sh on the caller's checkout, the whole tree by default, and fails with file:line for
+# each wait of its own. The script's header says what it reads, skips and reports. The pin must name a commit on
+# this repo's default branch.
+name: Loading check
+
+on:
+  workflow_call:
+    inputs:
+      paths:
+        description: The files and directories to check, relative to the repo root, separated by white space.
+        default: "."
+        type: string
+
+permissions: {}
+
+jobs:
+  check:
+    name: Loading check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: repo
+          persist-credentials: false
+      - name: Check out the loading check at this workflow's own commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: tools
+          persist-credentials: false
+      - name: Check the waits
+        working-directory: repo
+        env:
+          LOADING_PATHS: ${{ inputs.paths }}
+        run: |
+          read -r -d '' -a paths <<<"$LOADING_PATHS" || true
+          bash ../tools/scripts/loading-check.sh "${paths[@]}"
