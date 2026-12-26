@@ -23,7 +23,7 @@ These shared rules are written once in APS-Conecta/.github. The rules of this re
 
 ## This repo
 
-- Gate: every job of `.github/workflows/ci.yml`; its steps are the commands.
+- Gate: every job of `.github/workflows/ci.yml` and `.github/workflows/pinned-fixture.yml`; their steps are the commands.
 - The block above, `docs/agents/` and `.github/workflows/aps-agent-rules.yml` are generated from `agents/` by
   `scripts/agent-rules.sh`, whose header says how to render, check, sync and report them.
 - All five canonical triage labels exist on the repo.

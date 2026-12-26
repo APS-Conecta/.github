@@ -5,6 +5,7 @@
 # Packs, signs and checks one app release for .github/workflows/app-release.yml.
 #
 #   pack-app.sh tag DIR TAG        refuse unless TAG is v + DIR/appinfo/info.xml's version
+#   pack-app.sh notes DIR          refuse unless DIR/NOVEDADES.md has that version's section, dated and not empty
 #   pack-app.sh parity DIR         DIR's vendored aps-common copies equal aps-common main
 #   pack-app.sh pack ID DIR OUT    OUT/ID.tar.gz, OUT/info.xml and OUT/SHA256SUMS from DIR, after the build
 #   pack-app.sh sign OUT PUB       OUT/SHA256SUMS.minisig, proven against PUB
@@ -40,6 +41,38 @@ tag() {
   version="$(info_field "$dir/appinfo/info.xml" version)"
   [[ "$version" =~ ^[0-9]+(\.[0-9]+)+$ ]] || die "info.xml version '$version' is not dotted numbers"
   [ "$ref" = "v$version" ] || die "tag $ref is not v$version, info.xml's version"
+}
+
+# notes DIR — the version's Spanish notes are written. The form is the one the refusal shows; a heading,
+# a comment or an empty bullet is not a note.
+notes() {
+  local dir="$1" version problem
+  [ -f "$dir/appinfo/info.xml" ] || die "$dir/appinfo/info.xml not found"
+  version="$(info_field "$dir/appinfo/info.xml" version)"
+  problem="$(python3 - "$dir/NOVEDADES.md" "$version" <<'PY'
+import datetime, os, re, sys
+path, version = sys.argv[1:]
+if not os.path.isfile(path):
+    print("no NOVEDADES.md")
+    sys.exit()
+text = re.sub(r"<!--.*?-->", "", open(path, encoding="utf-8").read(), flags=re.S)
+section = re.search(rf"^## {re.escape(version)} - (\d{{4}}-\d\d-\d\d)[ \t]*$(.*?)(?=^##? |\Z)", text, re.M | re.S)
+if not section:
+    print(f"NOVEDADES.md has no section for {version} with its date")
+    sys.exit()
+try:
+    datetime.date.fromisoformat(section[1])
+except ValueError:
+    print(f"NOVEDADES.md: {section[1]} is not a date")
+if not re.search(r"^(?!#+ ).*\w", section[2], re.M):
+    print(f"NOVEDADES.md: the section for {version} is empty")
+PY
+)"
+  [ -z "$problem" ] || die "$problem. Write in $dir/NOVEDADES.md:
+
+## $version - <the release's date, YYYY-MM-DD>
+
+<what a person notices, in Spanish, or: Sin cambios visibles.>"
 }
 
 # The runtime files: everything but these, unless the app ships a .nextcloudignore, which replaces
@@ -205,6 +238,34 @@ if [ "${1:-}" = "--self-test" ]; then
   run tag "$tmp/fork" v3.1.7-aps1
   check "tag: a non-numeric version is refused (fork versions stay monotonic)" '[ "$rc" -ne 0 ]'
 
+  # notes_of TEXT — check version 1.2.3 against a NOVEDADES.md that holds TEXT; $said is the refusal
+  mkdir -p "$tmp/notes/appinfo"; cp "$tmp/app/appinfo/info.xml" "$tmp/notes/appinfo/"
+  notes_of() { printf '%b' "$1" > "$tmp/notes/NOVEDADES.md"; notes_run; }
+  notes_run() { rc=0; said="$(bash "$SELF" notes "$tmp/notes" 2>&1)" || rc=$?; }
+  # refused REASON — it failed for REASON and says what to write
+  refused() { [ "$rc" -ne 0 ] && grep -qF "$1" <<<"$said" && grep -qxE '## 1\.2\.3 - .+' <<<"$said" \
+    && grep -qF 'Sin cambios visibles.' <<<"$said"; }
+  notes_of '# Novedades\n\n## 1.2.3 - 2026-12-25\n\n- El botón «Agregar» dibuja líneas.\n\n## 1.2.2 - 2026-12-01\n\nSin cambios visibles.\n'
+  check "notes: a version with its section passes" '[ "$rc" -eq 0 ]'
+  notes_of '# Novedades\n\n## 1.2.3 - 2026-12-25\n### Avisos\nSin cambios visibles.'
+  check "notes: «Sin cambios visibles.» is enough, also as the last section" '[ "$rc" -eq 0 ]'
+  rm "$tmp/notes/NOVEDADES.md"; notes_run
+  check "notes: no NOVEDADES.md is refused" 'refused "no NOVEDADES.md"'
+  notes_of '# Novedades\n\n## 1.2.30 - 2026-12-25\n\nUno.\n\n## 11.2.3 - 2026-12-25\n\nDos.\n\n## 1x2.3 - 2026-12-25\n\nTres.\n'
+  check "notes: sections of other versions alone are refused" 'refused "no section for 1.2.3"'
+  notes_of '## 1.2.3\n\nUno.\n'
+  check "notes: a section without its date is refused" 'refused "no section for 1.2.3"'
+  notes_of '<!--\n## 1.2.3 - 2026-12-25\n\nUno.\n-->\n'
+  check "notes: a section inside a comment is refused" 'refused "no section for 1.2.3"'
+  notes_of '## 1.2.3 - 2026-02-30\n\nUno.\n'
+  check "notes: a date that does not exist is refused" 'refused "not a date"'
+  for empty in '' '\n\n- \n' '\n\n### Avisos\n' '\n\n<!-- Uno.\nDos. -->\n' '\n\n## 1.2.2 - 2026-12-01\n\nUno.\n'; do
+    notes_of "## 1.2.3 - 2026-12-25$empty"
+    check "notes: an empty section is refused (${empty:-end of file})" 'refused "is empty"'
+  done
+  rm "$tmp/notes/appinfo/info.xml"; notes_run
+  check "notes: a directory without info.xml is refused" '[ "$rc" -ne 0 ] && grep -q "info.xml not found" <<<"$said"'
+
   build "$tmp/app"
   run pack demo "$tmp/app" "$tmp/o1"
   check "pack: the tarball, info.xml and SHA256SUMS" \
@@ -331,8 +392,9 @@ fi
 
 case "${1:-}" in
   tag) [ $# -eq 3 ] || die "usage: pack-app.sh tag DIR TAG"; tag "$2" "$3" ;;
+  notes) [ $# -eq 2 ] || die "usage: pack-app.sh notes DIR"; notes "$2" ;;
   pack) [ $# -eq 4 ] || die "usage: pack-app.sh pack ID DIR OUT"; pack "$2" "$3" "$4" ;;
   sign) [ $# -eq 3 ] || die "usage: pack-app.sh sign OUT PUB"; sign "$2" "$3" ;;
   parity) [ $# -eq 2 ] || die "usage: pack-app.sh parity DIR"; parity "$2" ;;
-  *) die "usage: pack-app.sh tag DIR TAG | pack ID DIR OUT | sign OUT PUB | parity DIR | --self-test" ;;
+  *) die "usage: pack-app.sh tag DIR TAG | notes DIR | pack ID DIR OUT | sign OUT PUB | parity DIR | --self-test" ;;
 esac
