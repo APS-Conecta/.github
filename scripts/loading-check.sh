@@ -30,7 +30,41 @@ die() { echo "loading-check: $*" >&2; exit 1; }
 # returns 1; returns 1 too, with a line on stderr, when no path is given, a path does not exist or it read no
 # text file.
 check_paths() {
-  return 0
+  local files=() skipped=(-name .git -o -name node_modules -o -name vendor -o -name '*.min.js' -o -name '*.map') path
+  [ "$#" -gt 0 ] || { echo "loading-check: no path given" >&2; return 1; }
+  for path in "$@"; do
+    [ -e "$path" ] || { echo "loading-check: $path does not exist" >&2; return 1; }
+    skipped+=(-o -path "${path%/}/src/aps" -o -path "${path%/}/js" -o -path "${path%/}/dist")
+  done
+  mapfile -d '' files < <(find "$@" \( "${skipped[@]}" \) -prune -o -type f -print0 | sort -z)
+
+  perl -e '
+    use strict; use warnings; use utf8;
+    binmode STDOUT, ":encoding(UTF-8)"; binmode STDERR, ":encoding(UTF-8)";
+    my $text = qr{(?:^|[>\x27"`])[ \t]*\K(?i:\p{L}+(?:ando|iendo|yendo|ing))\b[^\x27"`<>\n]*?(?:…|\.\.\.)(?=[ \t]*(?:[\x27"`<]|$))};
+    my $spinner = qr{\bNcLoadingIcon\b|\bicon-loading[\w-]*};
+    my $label = qr{\blabel[=:]};
+    my ($read, $found) = (0, 0);
+    for my $file (@ARGV) {
+      open my $in, "<:raw", $file or die "loading-check: cannot read $file: $!\n";
+      my $whole = do { local $/; <$in> };
+      next if $whole =~ /\0/;
+      $read++;
+      utf8::decode($whole);
+      (my $shown = $file) =~ s{^\./}{};
+      utf8::decode($shown);
+      my $n = 0;
+      for my $line (split /\r?\n/, $whole) {
+        $n++;
+        my @hits = $line =~ /$spinner/g;
+        push @hits, $line =~ /$text/g unless $line =~ $label;
+        printf "%s:%d: «%s» is a wait of its own: use aps-common\x27s Spinner, a text as its label\n", $shown, $n, $_ for @hits;
+        $found ||= @hits;
+      }
+    }
+    print STDERR "loading-check: no text file under the paths: nothing was checked\n" unless $read;
+    exit($found || !$read ? 1 : 0);
+  ' -- "${files[@]}"
 }
 
 self_test() {
@@ -95,12 +129,14 @@ self_test() {
 
   d="$(fixture forms)"
   printf '%s\n' '<p>Exportando...</p>' "'subiendo…'" '"Leyendo el archivo…"' "\`Procesando \${n} filas…\`" \
-    $'\tConsultando…' $'Saving...\r' '<span class="icon-loading-small"></span>' \
-    "'Cargando datos'" "'Cargando… espera'" "'Datos. Guardando…'" '<Spinner label="Cargando…" />' "'Cargando…'" \
-    > "$d/src/forms.txt"
+    $'\tConsultando…' $'Saving...\r' '<span class="icon-loading-small"></span>' "'Cargando datos'" \
+    "'Cargando… espera'" "'Datos. Guardando…'" '<Spinner label="Cargando…" />' "'Cargando…'" "'GUARDANDO…'" \
+    "'Importando… '" > "$d/src/forms.txt"
   want_hits src/forms.txt 1:Exportando... 2:subiendo… 3:"Leyendo el archivo…" 4:"Procesando \${n} filas…" \
-    5:Consultando… 6:Saving... 7:icon-loading-small 12:Cargando…
-  must_report "each gerund ending (-ando, -iendo, -yendo, -ing) in any case, both ellipses, each opener and close, a CRLF line and icon-loading-small; not a gerund text with no closing ellipsis or one that does not open the text, nor beyond the label's own line" "$d" "$want" .
+    5:Consultando… 6:Saving... 7:icon-loading-small 12:Cargando… 13:GUARDANDO… 14:Importando…
+  must_report "each gerund ending (-ando, -iendo, -yendo, -ing) in any case, both ellipses, each opener and close, \
+a CRLF line and icon-loading-small; not a gerund text with no closing ellipsis or one it does not open, nor beyond \
+the label's own line" "$d" "$want" .
 
   d="$(fixture skipped)"
   for skip in .git node_modules lib/vendor js dist src/aps/deep; do
@@ -120,7 +156,7 @@ self_test() {
   must_pass "only the paths are read: a file outside them is not; a binary file is not read" "$d" src/App.vue src/logo.png
   want_hits legacy/old.js 1:Cargando…
   must_report "a directory path, reported without its leading ./; js/ under it is skipped" "$d" "$want" ./legacy
-  must_report "a file path" "$d" "$want" src legacy/old.js
+  must_report "a file path" "$d" "$want" src/App.vue legacy/old.js
 
   d="$work/empty"; mkdir -p "$d"; : > "$d/empty.md"
   must_pass "an empty file" "$d" empty.md
