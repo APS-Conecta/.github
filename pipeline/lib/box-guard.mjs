@@ -3,17 +3,19 @@
 //
 // box-guard: the Claude Code PreToolUse hook for every session on this box (spec APS-Conecta/.github#80), which
 // ../install.sh adds for Bash, Read, Grep and Glob. It refuses, with a reason the agent reads, killing processes by
-// name or pattern (container processes show up in the host's ps) and reading secret files. Run as the hook
+// name or pattern (container processes show up in the host's ps), reading secret files, and a recursive rm with a
+// wildcard among the lanes' folders in the shared scratchpad. Run as the hook
 // (`node box-guard.mjs`), it reads the hook's JSON on stdin and blocks with exit code 2 and the reason on stderr.
 // A bash check is a pattern match over the command, best effort: quoted text is scanned as words too, so
 // `bash -c "..."` is caught. A line whose commands only name a secret file (NO_READ) passes, unless it has a
 // substitution, a redirect from a file or a pipe, any of which can read the file.
 
 import assert from 'node:assert/strict'
-import { basename } from 'node:path'
+import { basename, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const KILL = 'kill by name or pattern is blocked on this shared box; find the pid and run kill <pid>'
+const SWEEP = 'a wildcard here deletes the folders of other lanes that still run; delete only your own folder, by its exact path: rm -rf <scratchpad>/<your folder>'
 const SECRET = 'secret files are off limits: env files, credentials, tokens, ~/.pi, ~/.ssh, ~/.config/gh'
 // env files (templates such as .env.example pass), credential dirs and files, and a process's environment.
 const SECRET_PATHS = [
@@ -64,13 +66,28 @@ function kill(args) {
   return !pids.length || !pids.every(p => /^([1-9]\d*|%\S+|\$(\w+|\{\w+\}|!))$/.test(p))
 }
 
+// rm -r of a wildcard at the scratchpad's own level, where every lane has its folder; inside one folder it passes.
+// Variables set in the command are filled in, and relative targets follow its cd.
+const LANES = /^\/tmp\/claude-\d+\/(.+\/)?scratchpad\/[^/]*[*?[]/
+function sweeps(command, cwd) {
+  const vars = {}, line = command.replace(/["']/g, '')
+  const fill = s => s.replace(/\$(?:(\w+)|\{(\w+)[^}]*\})/g, (m, a, b) => vars[a ?? b] ?? m)
+  for (const [, name, value] of line.matchAll(/(?<![\w-])(\w+)=([^\s;&|]+)/g)) vars[name] = fill(value)
+  let dir = cwd
+  return commands(fill(line)).some(([w, ...args]) => {
+    if (w === 'cd') dir = resolve(dir, args[0] ?? '/')
+    return w === 'rm' && args.some(a => /^(-\w*[rR]|--recursive$)/.test(a)) && args.some(a => LANES.test(resolve(dir, a)))
+  })
+}
+
 const secret = text => SECRET_PATHS.some(re => re.test(text))
 
 // The reason a tool call is refused, else null. Grep's pattern is a search pattern, not a path, so it is not read.
-export function check(tool, input = {}) {
+export function check(tool, input = {}, cwd = '/') {
   if (tool === 'Bash') {
     const command = String(input.command ?? ''), cmds = commands(command)
     if (secret(command) && (MAY_READ.test(command) || cmds.some(c => reads(c) && c.some(w => secret(w))))) return SECRET
+    if (sweeps(command, cwd)) return SWEEP
     return cmds.some(([w, ...args]) => w === 'pkill' || w === 'killall' || (w === 'kill' && kill(args))) ? KILL : null
   }
   const paths = { Read: [input.file_path], Grep: [input.path, input.glob], Glob: [input.pattern, input.path] }[tool] ?? []
@@ -94,6 +111,17 @@ export function selfTest() {
     'rm -f .env'])
     assert.equal(bash(c), null, c)
   assert.equal(check('Read', { file_path: '/root/.pi/agent/auth.json' }), SECRET)
+  // A wildcard may only stand inside a lane's own folder of the scratchpad (2026-12-27: `rm -rf <scratchpad>/lane-*`).
+  const pad = '/tmp/claude-0/s/1/scratchpad'
+  for (const c of [`rm -rf ${pad}/lane-*`, `rm -rf ${pad}/*`, `rm -fr -- "${pad}"/lane-?bc`, `rm --recursive ${pad}//lane-[ab]*/out`,
+    `rm -rf ${pad}/lane-abc123 ${pad}/lane-d*`, `rm -rf ${pad}/lane-abc123/../lane-*`, `S=${pad}; rm -rf "$S"/lane-*`,
+    `B=/tmp/claude-0/s/1 S="$B/scratchpad"; rm -rf \${S:?}/lane-*`, `cd ${pad} && rm -r lane-*`, `bash -c "rm -rf ${pad}/lane-*"`])
+    assert.equal(bash(c), SWEEP, c)
+  assert.equal(check('Bash', { command: 'rm -rf lane-*' }, pad), SWEEP, 'a relative target starts at the session cwd')
+  for (const c of [`rm -rf ${pad}/lane-abc123`, `rm -rf ${pad}/lane-abc123/*`, `cd ${pad}/lane-abc123 && rm -rf *`,
+    `D=${pad}/lane-abc123; rm -rf "$D"/*`, `D=$(mktemp -d ${pad}/lane-XXXXXX); rm -rf "$D"`, `rm -f ${pad}/*.log`,
+    `ls -d ${pad}/lane-*`, 'rm -rf dist/*', 'rm -rf /srv/app/scratchpad/*'])
+    assert.equal(bash(c), null, c)
   assert.equal(check('Glob', { pattern: '**/.env.local' }), SECRET)
   assert.equal(check('Read', { file_path: '/srv/app/credentials.json' }), SECRET)
   assert.equal(check('Grep', { pattern: 'x', path: '/root/.ssh' }), SECRET)
@@ -106,8 +134,8 @@ export function selfTest() {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   let raw = ''
   for await (const chunk of process.stdin) raw += chunk
-  const { tool_name: tool, tool_input: input } = JSON.parse(raw || '{}')
-  const reason = check(tool, input)
+  const { tool_name: tool, tool_input: input, cwd } = JSON.parse(raw || '{}')
+  const reason = check(tool, input, cwd)
   if (reason) {
     process.stderr.write(`box-guard: ${reason}\n`)
     process.exit(2)
